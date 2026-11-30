@@ -49,9 +49,9 @@ PAINEL_USUARIO = os.environ.get("PAINEL_USUARIO", "serate")
 PAINEL_SENHA_HASH = generate_password_hash(os.environ.get("PAINEL_SENHA", "serate123"))
 
 client = genai.Client()
-WHATSAPP_TOKEN = os.environ.get("WHATSAPP_TOKEN")
-WHATSAPP_PHONE_ID = os.environ.get("WHATSAPP_PHONE_ID")
-VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN", "serate123")
+WHATSAPP_TOKEN = (os.environ.get("WHATSAPP_TOKEN") or "").strip() or None
+WHATSAPP_PHONE_ID = (os.environ.get("WHATSAPP_PHONE_ID") or "").strip() or None
+VERIFY_TOKEN = (os.environ.get("VERIFY_TOKEN", "serate123") or "").strip()
 CHAVE_PIX_OFICIAL = os.environ.get("CHAVE_PIX_OFICIAL", "42.500.008/0001-17")
 MP_ACCESS_TOKEN = (os.environ.get("MP_ACCESS_TOKEN") or "").strip()
 MP_NOTIFICATION_URL = (os.environ.get("MP_NOTIFICATION_URL") or "").strip()
