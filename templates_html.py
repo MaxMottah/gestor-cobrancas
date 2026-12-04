@@ -930,3 +930,19 @@ LOGIN_TEMPLATE = LOGIN_TEMPLATE.replace("/*BASE*/", BASE_CSS)
 DASHBOARD_TEMPLATE = DASHBOARD_TEMPLATE.replace("/*BASE*/", BASE_CSS)
 CHAT_TEMPLATE = CHAT_TEMPLATE.replace("/*BASE*/", BASE_CSS)
 COBRANCAS_TEMPLATE = COBRANCAS_TEMPLATE.replace("/*BASE*/", BASE_CSS)
+# (correção) estas duas telas também precisam do CSS base
+ESCOLHER_EMPRESA_TEMPLATE = ESCOLHER_EMPRESA_TEMPLATE.replace("/*BASE*/", BASE_CSS)
+ADMIN_TEMPLATE = ADMIN_TEMPLATE.replace("/*BASE*/", BASE_CSS)
+
+# ---------------------------------------------------------------------------
+# VISUAL NOVO DO APLICATIVO: início novo, menu inferior em todas as telas do painel
+# e aplicativo instalável (as rotas novas entram por rotas_app.instalar_gancho()).
+# ---------------------------------------------------------------------------
+import templates_app as _app_visual
+import rotas_app as _rotas_app
+
+DASHBOARD_TEMPLATE = _app_visual.HOME_TEMPLATE
+CHAT_TEMPLATE = _app_visual.injetar_navegacao(CHAT_TEMPLATE)
+COBRANCAS_TEMPLATE = _app_visual.injetar_navegacao(COBRANCAS_TEMPLATE)
+ADMIN_TEMPLATE = _app_visual.injetar_navegacao(ADMIN_TEMPLATE)
+_rotas_app.instalar_gancho()
