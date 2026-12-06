@@ -100,7 +100,7 @@ class IntegratedRouteContractTests(unittest.TestCase):
 
     def test_quotes_have_tenant_scoped_line_items_and_print_view(self):
         routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
-        self.assertIn("WHERE empresa_id=%s AND numero=%s", routes)
+        self.assertIn("WHERE o.empresa_id=%s AND o.numero=%s", routes)
         self.assertIn("INSERT INTO orcamento_itens(empresa_id,orcamento_id,servico_id,descricao,quantidade,valor_unitario,total)", routes)
         self.assertIn("WHERE empresa_id=%s AND orcamento_id=%s", routes)
         self.assertIn("window.print()", routes)
