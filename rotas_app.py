@@ -1146,6 +1146,44 @@ def registrar(app):
 
 
 
+    # ------------------------- Orçamentos detalhados e impressão -------------------------
+    @app.route("/orcamentos/<string:numero>",methods=["GET","POST"])
+    @_exigir_login
+    def orcamento_detalhe_app(ctx,ns,numero):
+        eid=ctx["empresa_id"]; aviso=None
+        with ns["conexao_db"]() as conn:
+            orc=conn.execute("""SELECT o.id,o.numero,o.titulo,o.descricao,o.status,o.subtotal,o.desconto,o.total,o.validade,
+                c.nome,c.telefone,c.email,c.endereco
+                FROM orcamentos o LEFT JOIN clientes c ON c.id=o.cliente_id AND c.empresa_id=o.empresa_id
+                WHERE o.empresa_id=%s AND o.numero=%s""",(eid,numero)).fetchone()
+            if not orc: return "Orçamento não encontrado.",404
+            if request.method=="POST":
+                if not _pode_escrever(ctx): return "Sem permissão.",403
+                descricao=(request.form.get("descricao") or "").strip()[:500]
+                try:
+                    quantidade=float((request.form.get("quantidade") or "1").replace(",","."))
+                    valor=float((request.form.get("valor_unitario") or "0").replace(".","").replace(",","."))
+                    servico=int(request.form.get("servico_id") or 0) or None
+                    if len(descricao)<2 or quantidade<=0 or quantidade>10000 or valor<0: raise ValueError()
+                    if servico and not conn.execute("SELECT 1 FROM servicos_empresa WHERE id=%s AND empresa_id=%s AND ativo=TRUE",(servico,eid)).fetchone(): raise ValueError()
+                    total_item=round(quantidade*valor,2)
+                    conn.execute("""INSERT INTO orcamento_itens(empresa_id,orcamento_id,servico_id,descricao,quantidade,valor_unitario,total)
+                        VALUES(%s,%s,%s,%s,%s,%s,%s)""",(eid,orc[0],servico,descricao,quantidade,valor,total_item))
+                    conn.execute("""UPDATE orcamentos SET subtotal=(SELECT COALESCE(SUM(total),0) FROM orcamento_itens WHERE empresa_id=%s AND orcamento_id=%s),
+                        total=(SELECT COALESCE(SUM(total),0) FROM orcamento_itens WHERE empresa_id=%s AND orcamento_id=%s)-desconto,
+                        atualizado_em=now() WHERE id=%s AND empresa_id=%s""",(eid,orc[0],eid,orc[0],orc[0],eid))
+                    return redirect(url_for("orcamento_detalhe_app",numero=numero,salvo=1))
+                except ValueError: aviso="Confira descrição, quantidade, valor e serviço."
+                except Exception as erro: print("ORCAMENTO_ITEM_ERRO",repr(erro),flush=True); aviso="Não foi possível adicionar o item."
+            itens=conn.execute("SELECT id,descricao,quantidade,valor_unitario,total FROM orcamento_itens WHERE empresa_id=%s AND orcamento_id=%s ORDER BY id",(eid,orc[0])).fetchall()
+            servicos=conn.execute("SELECT id,nome,preco_base FROM servicos_empresa WHERE empresa_id=%s AND ativo=TRUE ORDER BY nome LIMIT 200",(eid,)).fetchall()
+        corpo="""<section class="card"><h2>{{orc[1]}} · {{orc[2]}}</h2><p class="muted">{{orc[9] or 'Cliente não informado'}} · {{orc[10] or ''}} · {{orc[11] or ''}}</p><p>{{orc[3] or ''}}</p><p class="muted">{{orc[12] or ''}}</p><span class="muted">Status: {{orc[4]}}</span></section>
+        <section class="card"><h2>Adicionar item</h2><form method="post"><div class="grid"><label>Serviço cadastrado<select name="servico_id"><option value="">Item manual</option>{% for s in servicos %}<option value="{{s[0]}}">{{s[1]}}{% if s[2] is not none %} · R$ {{'%.2f'|format(s[2])|replace('.',',')}}{% endif %}</option>{% endfor %}</select></label><label>Descrição *</label><input name="descricao" required maxlength="500"><label>Quantidade<input name="quantidade" value="1" inputmode="decimal"></label><label>Valor unitário (R$)<input name="valor_unitario" value="0,00" inputmode="decimal"></label></div><button>Adicionar item</button></form></section>
+        <section class="card"><h2>Itens do orçamento</h2>{% for i in itens %}<div class="item"><div><b>{{i[1]}}</b><div class="muted">{{i[2]}} × R$ {{'%.2f'|format(i[3])|replace('.',',')}}</div></div><b>R$ {{'%.2f'|format(i[4])|replace('.',',')}}</b></div>{% else %}<p class="muted">Adicione os itens que compõem a proposta.</p>{% endfor %}<div class="item"><b>Subtotal</b><b>R$ {{'%.2f'|format(orc[5])|replace('.',',')}}</b></div><div class="item"><b>Desconto</b><b>R$ {{'%.2f'|format(orc[6])|replace('.',',')}}</b></div><div class="item"><b>Total</b><b>R$ {{'%.2f'|format(orc[7])|replace('.',',')}}</b></div></section><button type="button" onclick="window.print()">Imprimir / Salvar PDF</button><style>@media print{.navinf,form,button{display:none!important}body{background:white!important;color:black!important}.card{break-inside:avoid;border:1px solid #bbb!important}}</style>"""
+        return _pagina_operacao("Orçamento detalhado",corpo,orc=orc,itens=itens,servicos=servicos,aviso=aviso,salvo=bool(request.args.get("salvo")))
+
+
+
 _gancho_instalado = False
 
 
