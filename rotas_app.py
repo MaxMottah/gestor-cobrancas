@@ -1027,6 +1027,39 @@ def registrar(app):
 
 
 
+    # -------------------------- CRM: histórico completo do cliente --------------------------
+    @app.route("/clientes/<int:cliente_id>/historico",methods=["GET","POST"])
+    @_exigir_login
+    def cliente_historico_app(ctx,ns,cliente_id):
+        eid=ctx["empresa_id"]; aviso=None
+        with ns["conexao_db"]() as conn:
+            cliente=conn.execute("SELECT id,nome,telefone,email,endereco FROM clientes WHERE id=%s AND empresa_id=%s",(cliente_id,eid)).fetchone()
+            if not cliente: return "Cliente não encontrado.",404
+            if request.method=="POST":
+                if not _pode_escrever(ctx): return "Sem permissão.",403
+                tipo=request.form.get("tipo")
+                titulo=(request.form.get("titulo") or "").strip()[:180]
+                conteudo=(request.form.get("conteudo") or "").strip()[:5000]
+                if tipo not in ("nota","ligacao","mensagem","reuniao","email") or len(titulo)<1:
+                    aviso="Informe um título e tipo válido."
+                else:
+                    conn.execute("INSERT INTO atividades_cliente(empresa_id,cliente_id,usuario_id,tipo,titulo,conteudo) VALUES(%s,%s,%s,%s,%s,%s)",
+                        (eid,cliente_id,ctx["usuario_id"],tipo,titulo,conteudo or None))
+                    return redirect(url_for("cliente_historico_app",cliente_id=cliente_id,salvo=1))
+            atividades=conn.execute("""SELECT a.tipo,a.titulo,a.conteudo,a.criado_em,COALESCE(u.nome,u.usuario)
+                FROM atividades_cliente a LEFT JOIN usuarios u ON u.id=a.usuario_id
+                WHERE a.empresa_id=%s AND a.cliente_id=%s ORDER BY a.criado_em DESC LIMIT 200""",(eid,cliente_id)).fetchall()
+            oportunidades=conn.execute("SELECT titulo,valor,status,criado_em FROM oportunidades WHERE empresa_id=%s AND cliente_id=%s ORDER BY criado_em DESC LIMIT 20",(eid,cliente_id)).fetchall()
+            ordens=conn.execute("SELECT numero,titulo,status,criado_em FROM ordens_servico WHERE empresa_id=%s AND cliente_id=%s ORDER BY criado_em DESC LIMIT 20",(eid,cliente_id)).fetchall()
+        conteudo_html="""<section class="card"><h2>Dados do cliente</h2><b>{{cliente[1]}}</b><p class="muted">{{cliente[2] or 'Sem telefone'}} · {{cliente[3] or 'Sem e-mail'}}</p><p class="muted">{{cliente[4] or 'Sem endereço'}}</p></section>
+        <section class="card"><h2>Registrar interação</h2><form method="post"><div class="grid"><label>Tipo<select name="tipo"><option value="nota">Nota</option><option value="ligacao">Ligação</option><option value="mensagem">Mensagem</option><option value="reuniao">Reunião</option><option value="email">E-mail</option></select></label><label>Título *<input name="titulo" required maxlength="180"></label></div><p><label>Detalhes<textarea name="conteudo" maxlength="5000"></textarea></label></p><button>Salvar no histórico</button></form></section>
+        <section class="card"><h2>Histórico de interações</h2>{% for a in atividades %}<div class="item"><div><b>{{a[1]}}</b><div class="muted">{{a[0]}} · {{a[4] or 'Sistema'}} · {{a[3].strftime('%d/%m/%Y %H:%M') if a[3] else ''}}</div>{% if a[2] %}<p>{{a[2]}}</p>{% endif %}</div></div>{% else %}<p class="muted">Ainda não há interações registradas.</p>{% endfor %}</section>
+        <section class="card"><h2>Oportunidades</h2>{% for o in oportunidades %}<div class="item"><div><b>{{o[0]}}</b><div class="muted">{{o[2]}} · {{o[3].strftime('%d/%m/%Y') if o[3] else ''}}</div></div><b>R$ {{'%.2f'|format(o[1])|replace('.',',')}}</b></div>{% else %}<p class="muted">Sem oportunidades.</p>{% endfor %}</section>
+        <section class="card"><h2>Ordens de serviço</h2>{% for o in ordens %}<div class="item"><div><b>{{o[0]}} · {{o[1]}}</b><div class="muted">{{o[2]}} · {{o[3].strftime('%d/%m/%Y') if o[3] else ''}}</div></div></div>{% else %}<p class="muted">Sem ordens de serviço.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Histórico do cliente",conteudo_html,cliente=cliente,atividades=atividades,oportunidades=oportunidades,ordens=ordens,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+
+
 _gancho_instalado = False
 
 
