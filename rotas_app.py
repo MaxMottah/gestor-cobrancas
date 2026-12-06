@@ -6,6 +6,7 @@ validam a sessão, papel do usuário, CSRF e escopo da empresa antes de gravar d
 import base64
 import json
 import os
+from decimal import Decimal, InvalidOperation
 import sys
 from functools import wraps
 
@@ -29,6 +30,31 @@ def _brl(valor):
     """1234.5 -> '1.234,50'"""
     texto = f"{float(valor or 0):,.2f}"
     return texto.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _decimal_formulario(valor, padrao="0"):
+    """Converte valores BRL ou decimais sem confundir ponto decimal com milhar."""
+    texto = str(valor if valor is not None else padrao).strip()
+    texto = texto.replace("R$", "").replace(" ", "")
+    if not texto:
+        texto = padrao
+    if "," in texto:
+        texto = texto.replace(".", "").replace(",", ".")
+    elif texto.count(".") > 1:
+        partes = texto.split(".")
+        if not all(p.isdigit() for p in partes) or not 1 <= len(partes[-1]) <= 2:
+            texto = "".join(partes)
+    elif "." in texto:
+        esquerda, direita = texto.split(".", 1)
+        if len(direita) == 3 and esquerda.isdigit() and direita.isdigit():
+            texto = esquerda + direita
+    try:
+        numero = Decimal(texto)
+    except (InvalidOperation, ValueError):
+        raise ValueError("Valor numérico inválido.")
+    if not numero.is_finite():
+        raise ValueError("Valor numérico inválido.")
+    return numero.quantize(Decimal("0.01"))
 
 
 def _modulos_do_ramo(ramo):
@@ -1162,16 +1188,19 @@ def registrar(app):
                 descricao=(request.form.get("descricao") or "").strip()[:500]
                 try:
                     quantidade=float((request.form.get("quantidade") or "1").replace(",","."))
-                    valor=float((request.form.get("valor_unitario") or "0").replace(".","").replace(",","."))
+                    valor=_decimal_formulario(request.form.get("valor_unitario"), "0")
                     servico=int(request.form.get("servico_id") or 0) or None
                     if len(descricao)<2 or quantidade<=0 or quantidade>10000 or valor<0: raise ValueError()
                     if servico and not conn.execute("SELECT 1 FROM servicos_empresa WHERE id=%s AND empresa_id=%s AND ativo=TRUE",(servico,eid)).fetchone(): raise ValueError()
-                    total_item=round(quantidade*valor,2)
+                    total_item=(Decimal(str(quantidade))*valor).quantize(Decimal("0.01"))
+                    subtotal_atual=Decimal(str(conn.execute("SELECT COALESCE(SUM(total),0) FROM orcamento_itens WHERE empresa_id=%s AND orcamento_id=%s",(eid,orc[0])).fetchone()[0] or 0))
+                    novo_subtotal=subtotal_atual+total_item
+                    desconto_atual=Decimal(str(orc[6] or 0))
+                    if novo_subtotal < desconto_atual: raise ValueError()
                     conn.execute("""INSERT INTO orcamento_itens(empresa_id,orcamento_id,servico_id,descricao,quantidade,valor_unitario,total)
                         VALUES(%s,%s,%s,%s,%s,%s,%s)""",(eid,orc[0],servico,descricao,quantidade,valor,total_item))
-                    conn.execute("""UPDATE orcamentos SET subtotal=(SELECT COALESCE(SUM(total),0) FROM orcamento_itens WHERE empresa_id=%s AND orcamento_id=%s),
-                        total=(SELECT COALESCE(SUM(total),0) FROM orcamento_itens WHERE empresa_id=%s AND orcamento_id=%s)-desconto,
-                        atualizado_em=now() WHERE id=%s AND empresa_id=%s""",(eid,orc[0],eid,orc[0],orc[0],eid))
+                    conn.execute("""UPDATE orcamentos SET subtotal=%s,total=%s-desconto,
+                        atualizado_em=now() WHERE id=%s AND empresa_id=%s""",(novo_subtotal,novo_subtotal,orc[0],eid))
                     return redirect(url_for("orcamento_detalhe_app",numero=numero,salvo=1))
                 except ValueError: aviso="Confira descrição, quantidade, valor e serviço."
                 except Exception as erro: print("ORCAMENTO_ITEM_ERRO",repr(erro),flush=True); aviso="Não foi possível adicionar o item."
