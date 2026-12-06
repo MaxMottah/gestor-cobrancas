@@ -92,6 +92,8 @@ class IntegratedRouteContractTests(unittest.TestCase):
         self.assertIn("a.ativo", routes)
         self.assertIn('if acao=="criar_tarefa":', routes)
         self.assertIn('elif acao=="consultar_cliente":', routes)
+        self.assertIn('elif acao=="criar_oportunidade":', routes)
+        self.assertIn('elif acao=="abrir_chamado":', routes)
         self.assertIn("status='executada',resultado=%s::jsonb", routes)
         self.assertIn("'ia_acao_executada'", routes)
         self.assertIn("FOR UPDATE OF x", routes)
