@@ -2342,9 +2342,9 @@ def processar_lote_whatsapp(empresa_id, numero_cliente, lote):
             duracao_txt = f" | Duração estimada: {item['duracao']} minutos" if item["duracao"] else ""
             descricao_txt = f" | {item['descricao']}" if item["descricao"] else ""
             linhas_catalogo.append(f"- {item['nome']} ({item['categoria']}){preco_txt}{duracao_txt}{descricao_txt}")
-        base_conhecimento += "\\nCatálogo comercial ativo da empresa (valores de referência, sujeitos à confirmação):\\n" + "\\n".join(linhas_catalogo)
+        base_conhecimento += "\nCatálogo comercial ativo da empresa (valores de referência, sujeitos à confirmação):\n" + "\n".join(linhas_catalogo)
 
-    if not eh_serate and not servicos_achados:
+    if not eh_serate and not servicos_achados and not catalogo_comercial:
         base_conhecimento = "- Nenhum serviço cadastrado para esta empresa. Use apenas o que o cliente informar e diga que a equipe confirma os detalhes."
 
     historico_texto = "\n".join([
