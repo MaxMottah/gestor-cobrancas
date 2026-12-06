@@ -258,6 +258,100 @@ def registrar(app):
         ]
         return render_template_string(T.AJUSTES_TEMPLATE, ajustes={"contas": contas, "plano_txt": plano_txt})
 
+ 
+    # ----------------------------------- CRM: clientes -----------------------------------
+    @app.route("/clientes", methods=["GET", "POST"])
+    @_exigir_login
+    def clientes_app(ctx, ns):
+        eid = ctx["empresa_id"]
+        aviso = None
+        if request.method == "POST":
+            if ctx.get("papel") not in ("dono", "admin", "atendente") and not ctx.get("superadmin"):
+                return "Sem permissão para cadastrar clientes.", 403
+            nome = (request.form.get("nome") or "").strip()
+            telefone = (request.form.get("telefone") or "").strip() or None
+            email = (request.form.get("email") or "").strip() or None
+            endereco = (request.form.get("endereco") or "").strip() or None
+            observacoes = (request.form.get("observacoes") or "").strip() or None
+            if len(nome) < 2 or len(nome) > 160:
+                aviso = "Informe um nome com pelo menos 2 caracteres."
+            elif email and ("@" not in email or len(email) > 254):
+                aviso = "Confira o endereço de e-mail."
+            else:
+                try:
+                    with ns["conexao_db"]() as conn:
+                        conn.execute("""
+                            INSERT INTO clientes (empresa_id, nome, telefone, email, endereco, observacoes)
+                            VALUES (%s, %s, %s, %s, %s, %s)
+                            ON CONFLICT (empresa_id, telefone) DO UPDATE SET
+                                nome = EXCLUDED.nome,
+                                email = COALESCE(EXCLUDED.email, clientes.email),
+                                endereco = COALESCE(EXCLUDED.endereco, clientes.endereco),
+                                observacoes = COALESCE(EXCLUDED.observacoes, clientes.observacoes),
+                                atualizado_em = CURRENT_TIMESTAMP
+                            WHERE EXCLUDED.telefone IS NOT NULL
+                        """, (eid, nome, telefone, email, endereco, observacoes))
+                    return redirect(url_for("clientes_app", salvo=1))
+                except Exception as erro:
+                    print("CRM_CLIENTE_ERRO", repr(erro), flush=True)
+                    aviso = "Não foi possível salvar. Verifique se a migração do CRM foi aplicada."
+        termo = (request.args.get("q") or "").strip()[:100]
+        with ns["conexao_db"]() as conn:
+            if termo:
+                busca = "%" + termo.replace("%", "\\%").replace("_", "\\_") + "%"
+                linhas = conn.execute("""
+                    SELECT id, nome, telefone, email, endereco, criado_em
+                      FROM clientes
+                     WHERE empresa_id = %s AND (nome ILIKE %s OR telefone ILIKE %s OR email ILIKE %s)
+                     ORDER BY nome LIMIT 100
+                """, (eid, busca, busca, busca)).fetchall()
+            else:
+                linhas = conn.execute("""
+                    SELECT id, nome, telefone, email, endereco, criado_em
+                      FROM clientes WHERE empresa_id = %s
+                     ORDER BY criado_em DESC LIMIT 100
+                """, (eid,)).fetchall()
+            total = conn.execute("SELECT COUNT(*) FROM clientes WHERE empresa_id = %s", (eid,)).fetchone()[0]
+        csrf = ""
+        try:
+            from flask_wtf.csrf import generate_csrf
+            csrf = generate_csrf()
+        except Exception:
+            pass
+        return render_template_string("""
+        <!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Clientes · SERATE</title>
+        <style>
+        :root{color-scheme:light dark;--brand:#0f6e56}
+        *{box-sizing:border-box}body{margin:0;background:Canvas;color:CanvasText;font:15px system-ui,sans-serif}
+        main{max-width:1000px;margin:auto;padding:20px}.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+        a{color:inherit}.muted{opacity:.7}.card{background:color-mix(in srgb,Canvas 94%,gray);border:1px solid color-mix(in srgb,CanvasText 15%,transparent);border-radius:14px;padding:16px;margin:14px 0}
+        .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+        input,textarea,button{font:inherit;width:100%;padding:11px;border:1px solid #8888;border-radius:9px;background:Canvas;color:CanvasText}
+        textarea{min-height:76px}button{background:var(--brand);color:white;border:0;font-weight:650;cursor:pointer}
+        .row{padding:12px 0;border-top:1px solid #8884;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+        .notice{padding:10px;background:#b4530922;border-radius:9px}.search{display:flex;gap:8px}.search input{flex:1}
+        </style></head><body><main>
+        <div class="top"><a href="/">← Início</a><h1 style="margin:0">Clientes</h1><span class="muted">{{total}} cadastrados</span></div>
+        {% if request.args.get('salvo') %}<p class="notice">Cliente salvo com sucesso.</p>{% endif %}
+        {% if aviso %}<p class="notice">{{aviso}}</p>{% endif %}
+        <section class="card"><h2>Novo cliente</h2><form method="post">
+        <input type="hidden" name="csrf_token" value="{{csrf}}">
+        <div class="grid"><label>Nome *<input name="nome" required maxlength="160"></label>
+        <label>Telefone / WhatsApp<input name="telefone" maxlength="40"></label>
+        <label>E-mail<input name="email" type="email" maxlength="254"></label>
+        <label>Endereço<input name="endereco" maxlength="300"></label></div>
+        <p><label>Observações<textarea name="observacoes" maxlength="2000"></textarea></label></p>
+        <button type="submit">Salvar cliente</button></form></section>
+        <section class="card"><h2>Base de clientes</h2><form class="search" method="get">
+        <input name="q" value="{{termo}}" placeholder="Buscar por nome, telefone ou e-mail"><button style="width:auto">Buscar</button></form>
+        {% for c in clientes %}<div class="row"><div><strong>{{c[1]}}</strong><div class="muted">{{c[2] or 'Sem telefone'}} · {{c[3] or 'Sem e-mail'}}</div>
+        {% if c[4] %}<div class="muted">{{c[4]}}</div>{% endif %}</div><small class="muted">{{c[5].strftime('%d/%m/%Y') if c[5] else ''}}</small></div>
+        {% else %}<p class="muted">Nenhum cliente encontrado. Cadastre o primeiro acima.</p>{% endfor %}
+        </section></main></body></html>
+        """, clientes=linhas, total=total, termo=termo, aviso=aviso, csrf=csrf)
+
 
 _gancho_instalado = False
 
