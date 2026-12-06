@@ -1131,6 +1131,41 @@ def registrar(app):
                     else: return "Informe cliente_id ou telefone.",400
                     resultado={"tipo":"cliente","encontrado":bool(cliente)}
                     if cliente: resultado.update({"id":cliente[0],"nome":cliente[1],"telefone":cliente[2],"email":cliente[3]})
+                elif acao=="criar_oportunidade":
+                    titulo=(args.get("titulo") or "").strip()
+                    if not 2<=len(titulo)<=180: return "Título da oportunidade inválido.",400
+                    cliente_id=args.get("cliente_id")
+                    if cliente_id is not None:
+                        if not str(cliente_id).isdigit() or not conn.execute("SELECT 1 FROM clientes WHERE id=%s AND empresa_id=%s",(int(cliente_id),eid)).fetchone():
+                            return "Cliente não pertence a esta empresa.",400
+                        cliente_id=int(cliente_id)
+                    else: cliente_id=None
+                    valor=args.get("valor",0)
+                    try: valor=float(valor)
+                    except (TypeError,ValueError): return "Valor da oportunidade inválido.",400
+                    if valor<0 or valor>100000000: return "Valor da oportunidade fora do limite.",400
+                    origem=(args.get("origem") or "agente_ia").strip()[:80]
+                    op=conn.execute("""INSERT INTO oportunidades(empresa_id,cliente_id,titulo,valor,origem)
+                        VALUES(%s,%s,%s,%s,%s) RETURNING id""",(eid,cliente_id,titulo,valor,origem)).fetchone()
+                    resultado={"tipo":"oportunidade","id":op[0],"titulo":titulo,"valor":valor}
+                elif acao=="abrir_chamado":
+                    assunto=(args.get("assunto") or "").strip()
+                    descricao=(args.get("descricao") or "").strip()[:3000] or None
+                    prioridade=args.get("prioridade","normal")
+                    if not 3<=len(assunto)<=180 or prioridade not in ("baixa","normal","alta","urgente"):
+                        return "Argumentos do chamado inválidos.",400
+                    cliente_id=args.get("cliente_id")
+                    if cliente_id is not None:
+                        if not str(cliente_id).isdigit() or not conn.execute("SELECT 1 FROM clientes WHERE id=%s AND empresa_id=%s",(int(cliente_id),eid)).fetchone():
+                            return "Cliente não pertence a esta empresa.",400
+                        cliente_id=int(cliente_id)
+                    else: cliente_id=None
+                    conn.execute("SELECT pg_advisory_xact_lock(%s)",(int(eid),))
+                    prox=conn.execute("SELECT COUNT(*)+1 FROM chamados_suporte WHERE empresa_id=%s",(eid,)).fetchone()[0]
+                    numero="CH-"+str(prox).zfill(6)
+                    chamado=conn.execute("""INSERT INTO chamados_suporte(empresa_id,cliente_id,numero,assunto,descricao,prioridade)
+                        VALUES(%s,%s,%s,%s,%s,%s) RETURNING id""",(eid,cliente_id,numero,assunto,descricao,prioridade)).fetchone()
+                    resultado={"tipo":"chamado","id":chamado[0],"numero":numero,"assunto":assunto}
                 else:
                     return "Ferramenta ainda não implementada.",400
                 conn.execute("""UPDATE execucoes_ia SET status='executada',resultado=%s::jsonb,executado_em=now()
