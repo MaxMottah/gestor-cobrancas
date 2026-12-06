@@ -800,6 +800,104 @@ def registrar(app):
 
 
 
+    # ------------------- Caixa compartilhada: notas, atribuição e consentimento -------------------
+    @app.route("/chat/nota", methods=["POST"])
+    @_exigir_login
+    def chat_nota_app(ctx,ns):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        phone="".join(ch for ch in (request.form.get("phone") or "") if ch.isdigit())
+        conteudo=(request.form.get("conteudo") or "").strip()
+        if len(phone)<10 or not conteudo or len(conteudo)>5000: return "Telefone ou nota inválidos.",400
+        with ns["conexao_db"]() as conn:
+            existe=conn.execute("SELECT 1 FROM conversas_whatsapp WHERE empresa_id=%s AND phone=%s LIMIT 1",(ctx["empresa_id"],phone)).fetchone()
+            if not existe: return "Conversa não encontrada nesta empresa.",404
+            conn.execute("INSERT INTO notas_conversa(empresa_id,phone,usuario_id,conteudo) VALUES(%s,%s,%s,%s)",
+                (ctx["empresa_id"],phone,ctx["usuario_id"],conteudo))
+        return redirect(url_for("chat_painel",phone=phone))
+
+    @app.route("/chat/atribuir", methods=["POST"])
+    @_exigir_login
+    def chat_atribuir_app(ctx,ns):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        phone="".join(ch for ch in (request.form.get("phone") or "") if ch.isdigit())
+        try: usuario_id=int(request.form.get("usuario_id") or 0)
+        except ValueError: return "Usuário inválido.",400
+        if len(phone)<10 or usuario_id<=0: return "Conversa e usuário são obrigatórios.",400
+        with ns["conexao_db"]() as conn:
+            if not conn.execute("SELECT 1 FROM conversas_whatsapp WHERE empresa_id=%s AND phone=%s LIMIT 1",(ctx["empresa_id"],phone)).fetchone():
+                return "Conversa não encontrada nesta empresa.",404
+            if not conn.execute("SELECT 1 FROM usuarios_empresas WHERE empresa_id=%s AND usuario_id=%s AND ativo=TRUE",(ctx["empresa_id"],usuario_id)).fetchone():
+                return "O usuário não pertence a esta empresa.",403
+            conn.execute("UPDATE equipe_atribuicoes SET status='encerrada',encerrado_em=now() WHERE empresa_id=%s AND phone=%s AND status='ativa'",(ctx["empresa_id"],phone))
+            conn.execute("INSERT INTO equipe_atribuicoes(empresa_id,phone,usuario_id,atribuido_por) VALUES(%s,%s,%s,%s)",
+                (ctx["empresa_id"],phone,usuario_id,ctx["usuario_id"]))
+        return redirect(url_for("chat_painel",phone=phone))
+
+    @app.route("/chat/consentimento", methods=["POST"])
+    @_exigir_login
+    def chat_consentimento_app(ctx,ns):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        phone="".join(ch for ch in (request.form.get("phone") or "") if ch.isdigit())
+        finalidade=request.form.get("finalidade")
+        permitido=request.form.get("permitido")=="1"
+        if len(phone)<10 or finalidade not in ("atendimento","marketing","notificacoes"): return "Dados inválidos.",400
+        with ns["conexao_db"]() as conn:
+            conn.execute("""INSERT INTO consentimentos_contato(empresa_id,phone,finalidade,permitido,origem)
+                VALUES(%s,%s,%s,%s,'painel')
+                ON CONFLICT(empresa_id,phone,finalidade) DO UPDATE
+                SET permitido=EXCLUDED.permitido,origem=EXCLUDED.origem,registrado_em=now()""",
+                (ctx["empresa_id"],phone,finalidade,permitido))
+        return redirect(url_for("chat_painel",phone=phone))
+
+    @app.route("/respostas-rapidas", methods=["GET","POST"])
+    @_exigir_login
+    def respostas_rapidas_app(ctx,ns):
+        if not _pode_escrever(ctx) and request.method=="POST": return "Sem permissão.",403
+        eid=ctx["empresa_id"]; aviso=None
+        if request.method=="POST":
+            atalho=(request.form.get("atalho") or "").strip().lower()[:40]
+            titulo=(request.form.get("titulo") or "").strip()[:100]
+            conteudo=(request.form.get("conteudo") or "").strip()[:3000]
+            if not atalho or any(ch not in "abcdefghijklmnopqrstuvwxyz0123456789_-" for ch in atalho) or len(titulo)<2 or len(conteudo)<2:
+                aviso="Use um atalho simples (letras, números, _ ou -), título e conteúdo."
+            else:
+                try:
+                    with ns["conexao_db"]() as conn:
+                        conn.execute("INSERT INTO respostas_rapidas(empresa_id,atalho,titulo,conteudo) VALUES(%s,%s,%s,%s)",
+                            (eid,atalho,titulo,conteudo))
+                    return redirect(url_for("respostas_rapidas_app",salvo=1))
+                except Exception as erro: print("RESPOSTA_RAPIDA_ERRO",repr(erro),flush=True); aviso="Não foi possível salvar. O atalho pode já existir."
+        with ns["conexao_db"]() as conn:
+            linhas=conn.execute("SELECT id,atalho,titulo,conteudo,ativo FROM respostas_rapidas WHERE empresa_id=%s ORDER BY titulo",(eid,)).fetchall()
+        conteudo_html="""<section class="card"><h2>Nova resposta rápida</h2><form method="post"><div class="grid"><label>Atalho *<input name="atalho" required placeholder="saudacao"></label><label>Título *<input name="titulo" required></label></div><p><label>Mensagem *</label><textarea name="conteudo" required maxlength="3000"></textarea></p><button>Salvar resposta</button></form></section>
+        <section class="card"><h2>Biblioteca da equipe</h2>{% for r in linhas %}<div class="item"><div><b>/{{r[1]}} · {{r[2]}}</b><div class="muted">{{r[3]}}</div></div><form method="post" action="{{url_for('resposta_rapida_status_app',item_id=r[0])}}"><input type="hidden" name="ativo" value="{{'0' if r[4] else '1'}}"><button style="width:auto">{{'Desativar' if r[4] else 'Ativar'}}</button></form></div>{% else %}<p class="muted">Nenhuma resposta cadastrada.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Respostas rápidas",conteudo_html,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+    @app.route("/respostas-rapidas/<int:item_id>/status", methods=["POST"])
+    @_exigir_login
+    def resposta_rapida_status_app(ctx,ns,item_id):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        ativo=request.form.get("ativo")=="1"
+        with ns["conexao_db"]() as conn:
+            conn.execute("UPDATE respostas_rapidas SET ativo=%s WHERE id=%s AND empresa_id=%s",(ativo,item_id,ctx["empresa_id"]))
+        return redirect(url_for("respostas_rapidas_app"))
+
+    @app.route("/caixa-equipe")
+    @_exigir_login
+    def caixa_equipe_app(ctx,ns):
+        eid=ctx["empresa_id"]
+        with ns["conexao_db"]() as conn:
+            membros=conn.execute("""SELECT u.id,COALESCE(u.nome,u.usuario),ue.papel
+                FROM usuarios_empresas ue JOIN usuarios u ON u.id=ue.usuario_id
+                WHERE ue.empresa_id=%s AND ue.ativo AND u.ativo ORDER BY u.nome""",(eid,)).fetchall()
+            atribuicoes=conn.execute("""SELECT a.phone,COALESCE(u.nome,u.usuario),a.criado_em
+                FROM equipe_atribuicoes a JOIN usuarios u ON u.id=a.usuario_id
+                WHERE a.empresa_id=%s AND a.status='ativa' ORDER BY a.criado_em DESC LIMIT 100""",(eid,)).fetchall()
+        conteudo_html="""<section class="card"><h2>Conversas atribuídas</h2>{% for a in atribuicoes %}<div class="item"><div><b>{{a[0]}}</b><div class="muted">{{a[1]}} · {{a[2].strftime('%d/%m/%Y %H:%M') if a[2] else ''}}</div></div><a href="{{url_for('chat_painel',phone=a[0])}}">Abrir</a></div>{% else %}<p class="muted">Nenhuma conversa atribuída.</p>{% endfor %}</section><section class="card"><h2>Equipe habilitada</h2>{% for m in membros %}<div class="item"><b>{{m[1]}}</b><span class="muted">{{m[2]}}</span></div>{% endfor %}</section>"""
+        return _pagina_operacao("Caixa da equipe",conteudo_html,membros=membros,atribuicoes=atribuicoes)
+
+
+
 _gancho_instalado = False
 
 
