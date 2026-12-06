@@ -28,6 +28,7 @@ MODULOS = {
     "campanhas": ("Campanhas", "Comunicação com contatos que autorizaram receber marketing."),
     "agentes": ("Agentes de IA", "Perfis de atendimento e ferramentas com aprovação obrigatória."),
     "aprovacoes": ("Aprovações da IA", "Revisão humana e trilha de auditoria das ações propostas."),
+    "pedidos": ("Pedidos", "Itens, valores, descontos e acompanhamento do pedido."),
 }
 
 # ---------------------------------------------------------------------------
