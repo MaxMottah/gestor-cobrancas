@@ -81,7 +81,7 @@ class IntegratedRouteContractTests(unittest.TestCase):
         self.assertIn("status='aguardando_aprovacao'", routes)
         self.assertIn("WHERE id=%s AND empresa_id=%s AND status='aguardando_aprovacao'", routes)
         self.assertIn('"ia_acao_"+novo', routes)
-        self.assertIn("Aprovar registra autorização; não executa a ação", routes)
+        self.assertIn("Ações aprovadas podem executar somente ferramentas permitidas", routes)
 
 
     def test_ai_executor_requires_approval_enabled_agent_and_allowlisted_tool(self):
@@ -96,7 +96,7 @@ class IntegratedRouteContractTests(unittest.TestCase):
         self.assertIn('elif acao=="abrir_chamado":', routes)
         self.assertIn("status='executada',resultado=%s::jsonb", routes)
         self.assertIn("'ia_acao_executada'", routes)
-        self.assertIn("FOR UPDATE OF x", routes)
+        self.assertIn("FOR UPDATE OF x,a,f", routes)
 
     def test_customer_timeline_filters_every_related_record_by_tenant(self):
         routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
