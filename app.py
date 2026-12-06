@@ -2392,7 +2392,7 @@ def processar_lote_whatsapp(empresa_id, numero_cliente, lote):
         for fonte in fontes_empresa:
             origem = f" (fonte: {fonte['fonte']})" if fonte.get("fonte") else ""
             blocos_fontes.append(f"- {fonte['titulo']}{origem}: {fonte['conteudo']}")
-        base_conhecimento += "\\nBase de conhecimento aprovada desta empresa (use como referência, sem inventar dados):\\n" + "\\n".join(blocos_fontes)
+        base_conhecimento += "\nBase de conhecimento aprovada desta empresa (use como referência, sem inventar dados):\n" + "\n".join(blocos_fontes)
 
     historico_texto = "\n".join([
         f"{'Cliente' if r == 'cliente' else 'Serate'}: {m}"
