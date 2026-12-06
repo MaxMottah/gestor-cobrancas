@@ -1067,7 +1067,7 @@ def registrar(app):
             linhas=conn.execute("""SELECT x.id,x.acao,x.phone,x.argumentos,x.status,x.criado_em,a.nome
                 FROM execucoes_ia x LEFT JOIN agentes_ia a ON a.id=x.agente_id AND a.empresa_id=x.empresa_id
                 WHERE x.empresa_id=%s ORDER BY x.criado_em DESC LIMIT 150""",(ctx["empresa_id"],)).fetchall()
-        conteudo_html="""<section class="card"><h2>Revisão humana</h2><p class="muted">Aprovar registra autorização; não executa a ação. A execução real depende do executor seguro de ferramentas, ainda em desenvolvimento.</p>{% for x in linhas %}<div class="item"><div><b>#{{x[0]}} · {{x[1]}}</b><div class="muted">{{x[6] or 'Agente removido'}} · {{x[2] or 'Sem telefone'}} · {{x[5].strftime('%d/%m/%Y %H:%M') if x[5] else ''}}</div><pre style="white-space:pre-wrap;max-width:100%;overflow-wrap:anywhere">{{x[3]}}</pre><span class="muted">Status: {{x[4]}}</span></div>{% if x[4]=='aguardando_aprovacao' %}<div><form method="post" action="{{url_for('decidir_aprovacao_ia_app',execucao_id=x[0])}}"><input type="hidden" name="decisao" value="aprovar"><button style="width:auto">Aprovar</button></form><form method="post" action="{{url_for('decidir_aprovacao_ia_app',execucao_id=x[0])}}"><input type="hidden" name="decisao" value="rejeitar"><button style="width:auto">Rejeitar</button></form></div>{% endif %}</div>{% else %}<p class="muted">Nenhuma solicitação de ação registrada.</p>{% endfor %}</section>"""
+        conteudo_html="""<section class="card"><h2>Revisão humana</h2><p class="muted">Ações aprovadas podem executar somente ferramentas permitidas e habilitadas, com argumentos validados. Nesta versão: criar tarefa e consultar cliente.</p>{% for x in linhas %}<div class="item"><div><b>#{{x[0]}} · {{x[1]}}</b><div class="muted">{{x[6] or 'Agente removido'}} · {{x[2] or 'Sem telefone'}} · {{x[5].strftime('%d/%m/%Y %H:%M') if x[5] else ''}}</div><pre style="white-space:pre-wrap;max-width:100%;overflow-wrap:anywhere">{{x[3]}}</pre><span class="muted">Status: {{x[4]}}</span></div>{% if x[4]=='aguardando_aprovacao' %}<div><form method="post" action="{{url_for('decidir_aprovacao_ia_app',execucao_id=x[0])}}"><input type="hidden" name="decisao" value="aprovar"><button style="width:auto">Aprovar</button></form><form method="post" action="{{url_for('decidir_aprovacao_ia_app',execucao_id=x[0])}}"><input type="hidden" name="decisao" value="rejeitar"><button style="width:auto">Rejeitar</button></form></div>{% endif %}{% if x[4]=='aprovada' %}<form method="post" action="{{url_for('executar_aprovacao_ia_app',execucao_id=x[0])}}"><button style="width:auto">Executar ação aprovada</button></form>{% endif %}</div>{% else %}<p class="muted">Nenhuma solicitação de ação registrada.</p>{% endfor %}</section>"""
         return _pagina_operacao("Aprovações da IA",conteudo_html,linhas=linhas)
 
     @app.route("/aprovacoes-ia/<int:execucao_id>",methods=["POST"])
@@ -1086,6 +1086,63 @@ def registrar(app):
                     (ctx["empresa_id"],ctx["usuario_id"],"ia_acao_"+novo,json.dumps({"execucao_id":execucao_id},ensure_ascii=False)))
         return redirect(url_for("aprovacoes_ia_app"))
 
+
+
+    @app.route("/aprovacoes-ia/<int:execucao_id>/executar",methods=["POST"])
+    @_exigir_login
+    def executar_aprovacao_ia_app(ctx,ns,execucao_id):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        eid=ctx["empresa_id"]
+        try:
+            with ns["conexao_db"]() as conn:
+                registro=conn.execute("""SELECT x.acao,x.argumentos,x.agente_id,x.phone,
+                    a.ativo,COALESCE(a.exige_aprovacao,TRUE),f.habilitada,f.exige_confirmacao
+                    FROM execucoes_ia x
+                    JOIN agentes_ia a ON a.id=x.agente_id AND a.empresa_id=x.empresa_id
+                    JOIN agentes_ia_ferramentas f ON f.empresa_id=x.empresa_id
+                        AND f.agente_id=x.agente_id AND f.ferramenta=x.acao
+                    WHERE x.id=%s AND x.empresa_id=%s AND x.status='aprovada'
+                    FOR UPDATE OF x""",(execucao_id,eid)).fetchone()
+                if not registro: return "Ação não encontrada, não aprovada ou sem ferramenta habilitada.",409
+                acao,args,agente_id,phone,agente_ativo,exige_aprovacao,ferramenta_habilitada,exige_confirmacao=registro
+                if not agente_ativo or not ferramenta_habilitada: return "Agente ou ferramenta desativados.",409
+                if exige_aprovacao and not exige_confirmacao: return "Configuração de confirmação inconsistente.",409
+                if isinstance(args,str): args=json.loads(args or "{}")
+                if not isinstance(args,dict): return "Argumentos inválidos.",400
+                if acao=="criar_tarefa":
+                    titulo=(args.get("titulo") or "").strip()
+                    descricao=(args.get("descricao") or "").strip()[:2000] or None
+                    prioridade=args.get("prioridade","normal")
+                    if not isinstance(titulo,str) or not 2<=len(titulo)<=180 or prioridade not in ("baixa","normal","alta"):
+                        return "Argumentos da tarefa inválidos.",400
+                    prazo=args.get("prazo") or None
+                    if prazo and (not isinstance(prazo,str) or len(prazo)>40): return "Prazo inválido.",400
+                    tarefa=conn.execute("""INSERT INTO tarefas(empresa_id,titulo,descricao,prazo,prioridade)
+                        VALUES(%s,%s,%s,%s,%s) RETURNING id""",(eid,titulo,descricao,prazo,prioridade)).fetchone()
+                    resultado={"tipo":"tarefa","id":tarefa[0],"titulo":titulo}
+                elif acao=="consultar_cliente":
+                    cliente_id=args.get("cliente_id")
+                    telefone=(args.get("telefone") or phone or "").strip()
+                    if cliente_id is not None:
+                        if not str(cliente_id).isdigit(): return "Identificador de cliente inválido.",400
+                        cliente=conn.execute("SELECT id,nome,telefone,email FROM clientes WHERE id=%s AND empresa_id=%s",(int(cliente_id),eid)).fetchone()
+                    elif telefone:
+                        cliente=conn.execute("SELECT id,nome,telefone,email FROM clientes WHERE empresa_id=%s AND telefone=%s ORDER BY id DESC LIMIT 1",(eid,telefone)).fetchone()
+                    else: return "Informe cliente_id ou telefone.",400
+                    resultado={"tipo":"cliente","encontrado":bool(cliente)}
+                    if cliente: resultado.update({"id":cliente[0],"nome":cliente[1],"telefone":cliente[2],"email":cliente[3]})
+                else:
+                    return "Ferramenta ainda não implementada.",400
+                conn.execute("""UPDATE execucoes_ia SET status='executada',resultado=%s::jsonb,executado_em=now()
+                    WHERE id=%s AND empresa_id=%s AND status='aprovada'""",
+                    (json.dumps(resultado,ensure_ascii=False,default=str),execucao_id,eid))
+                conn.execute("""INSERT INTO auditoria(empresa_id,usuario_id,acao,detalhe)
+                    VALUES(%s,%s,'ia_acao_executada',%s::jsonb)""",
+                    (eid,ctx["usuario_id"],json.dumps({"execucao_id":execucao_id,"agente_id":agente_id,"ferramenta":acao,"resultado":resultado},ensure_ascii=False,default=str)))
+        except Exception as erro:
+            print("EXECUCAO_IA_ERRO",repr(erro),flush=True)
+            return "Falha ao executar a ação. Nenhuma confirmação de sucesso foi registrada.",500
+        return redirect(url_for("aprovacoes_ia_app",executado=1))
 
 
     # -------------------------- CRM: histórico completo do cliente --------------------------
