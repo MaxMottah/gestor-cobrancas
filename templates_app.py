@@ -27,6 +27,7 @@ MODULOS = {
     "equipe": ("Caixa da equipe", "Atribuição e acompanhamento de conversas por atendente."),
     "campanhas": ("Campanhas", "Comunicação com contatos que autorizaram receber marketing."),
     "agentes": ("Agentes de IA", "Perfis de atendimento e ferramentas com aprovação obrigatória."),
+    "aprovacoes": ("Aprovações da IA", "Revisão humana e trilha de auditoria das ações propostas."),
 }
 
 # ---------------------------------------------------------------------------
