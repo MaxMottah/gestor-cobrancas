@@ -1060,6 +1060,60 @@ def registrar(app):
 
 
 
+    # ------------------------------- Pedidos e itens -------------------------------
+    @app.route("/pedidos",methods=["GET","POST"])
+    @_exigir_login
+    def pedidos_app(ctx,ns):
+        eid=ctx["empresa_id"]; aviso=None
+        if request.method=="POST":
+            if not _pode_escrever(ctx): return "Sem permissão.",403
+            try:
+                cliente=int(request.form.get("cliente_id") or 0) or None
+                produto=int(request.form.get("produto_id") or 0)
+                quantidade=float((request.form.get("quantidade") or "1").replace(",","."))
+                desconto=float((request.form.get("desconto") or "0").replace(",","."))
+                if produto<=0 or quantidade<=0 or quantidade>100000 or desconto<0: raise ValueError()
+                with ns["conexao_db"]() as conn:
+                    if cliente and not conn.execute("SELECT 1 FROM clientes WHERE id=%s AND empresa_id=%s",(cliente,eid)).fetchone(): raise ValueError()
+                    item=conn.execute("SELECT nome,preco FROM produtos_catalogo WHERE id=%s AND empresa_id=%s AND ativo=TRUE",(produto,eid)).fetchone()
+                    if not item: raise ValueError()
+                    total_bruto=round(float(item[1])*quantidade,2)
+                    if desconto>total_bruto: raise ValueError()
+                    conn.execute("SELECT pg_advisory_xact_lock(%s)",(int(eid),))
+                    prox=conn.execute("SELECT COUNT(*)+1 FROM pedidos WHERE empresa_id=%s",(eid,)).fetchone()[0]
+                    numero=f"PED-{prox:06d}"
+                    pedido=conn.execute("""INSERT INTO pedidos(empresa_id,cliente_id,numero,subtotal,desconto,total)
+                        VALUES(%s,%s,%s,%s,%s,%s) RETURNING id""",
+                        (eid,cliente,numero,total_bruto,desconto,total_bruto-desconto)).fetchone()
+                    conn.execute("""INSERT INTO itens_pedido(empresa_id,pedido_id,produto_id,descricao,quantidade,valor_unitario,total)
+                        VALUES(%s,%s,%s,%s,%s,%s,%s)""",
+                        (eid,pedido[0],produto,item[0],quantidade,item[1],total_bruto))
+                return redirect(url_for("pedidos_app",salvo=1))
+            except ValueError: aviso="Confira cliente, produto, quantidade e desconto."
+            except Exception as erro: print("PEDIDO_ERRO",repr(erro),flush=True); aviso="Não foi possível criar o pedido. Verifique a migração."
+        with ns["conexao_db"]() as conn:
+            clientes=conn.execute("SELECT id,nome FROM clientes WHERE empresa_id=%s ORDER BY nome LIMIT 300",(eid,)).fetchall()
+            produtos=conn.execute("SELECT id,nome,preco FROM produtos_catalogo WHERE empresa_id=%s AND ativo=TRUE ORDER BY nome LIMIT 300",(eid,)).fetchall()
+            linhas=conn.execute("""SELECT p.id,p.numero,p.status,p.total,p.criado_em,c.nome,
+                (SELECT string_agg(i.descricao || ' × ' || i.quantidade::text, ', ') FROM itens_pedido i WHERE i.empresa_id=p.empresa_id AND i.pedido_id=p.id)
+                FROM pedidos p LEFT JOIN clientes c ON c.id=p.cliente_id AND c.empresa_id=p.empresa_id
+                WHERE p.empresa_id=%s ORDER BY p.criado_em DESC LIMIT 150""",(eid,)).fetchall()
+        conteudo_html="""<section class="card"><h2>Novo pedido</h2><form method="post"><div class="grid"><label>Cliente<select name="cliente_id"><option value="">Cliente avulso</option>{% for c in clientes %}<option value="{{c[0]}}">{{c[1]}}</option>{% endfor %}</select></label><label>Produto *<select name="produto_id" required>{% for p in produtos %}<option value="{{p[0]}}">{{p[1]}} · R$ {{'%.2f'|format(p[2])|replace('.',',')}}</option>{% endfor %}</select></label><label>Quantidade<input name="quantidade" type="number" min="0.001" step="0.001" value="1" required></label><label>Desconto (R$)<input name="desconto" inputmode="decimal" value="0,00"></label></div><button>Criar pedido</button></form>{% if not produtos %}<p class="muted">Cadastre produtos no catálogo antes de criar pedidos.</p>{% endif %}</section>
+        <section class="card"><h2>Pedidos recentes</h2>{% for p in linhas %}<div class="item"><div><b>{{p[1]}} · {{p[5] or 'Cliente avulso'}}</b><div class="muted">{{p[6] or 'Sem itens'}} · {{p[4].strftime('%d/%m/%Y') if p[4] else ''}}</div><form method="post" action="{{url_for('pedido_status_app',pedido_id=p[0])}}"><select name="status" onchange="this.form.submit()">{% for s,n in [('rascunho','Rascunho'),('aguardando_pagamento','Aguardando pagamento'),('pago','Pago'),('em_preparacao','Em preparação'),('enviado','Enviado'),('concluido','Concluído'),('cancelado','Cancelado')] %}<option value="{{s}}" {{'selected' if p[2]==s}}>{{n}}</option>{% endfor %}</select></form></div><b>R$ {{'%.2f'|format(p[3])|replace('.',',')}}</b></div>{% else %}<p class="muted">Nenhum pedido.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Pedidos",conteudo_html,clientes=clientes,produtos=produtos,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+    @app.route("/pedidos/<int:pedido_id>/status",methods=["POST"])
+    @_exigir_login
+    def pedido_status_app(ctx,ns,pedido_id):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        status=request.form.get("status")
+        if status not in ("rascunho","aguardando_pagamento","pago","em_preparacao","enviado","concluido","cancelado"): return "Status inválido.",400
+        with ns["conexao_db"]() as conn:
+            conn.execute("UPDATE pedidos SET status=%s WHERE id=%s AND empresa_id=%s",(status,pedido_id,ctx["empresa_id"]))
+        return redirect(url_for("pedidos_app"))
+
+
+
 _gancho_instalado = False
 
 
