@@ -532,8 +532,21 @@ def registrar(app):
         <label>Serviço / título *<input name="titulo" required maxlength="180"></label><label>Cliente<select name="cliente_id"><option value="">Selecionar depois</option>{% for c in clientes %}<option value="{{c[0]}}">{{c[1]}}</option>{% endfor %}</select></label>
         <label>Prioridade<select name="prioridade"><option>normal</option><option>baixa</option><option>alta</option><option>urgente</option></select></label></div>
         <p><label>Descrição<textarea name="descricao" maxlength="3000"></textarea></label></p><button>Abrir OS</button></form></section>
-        <section class="card"><h2>Ordens de serviço</h2>{% for o in linhas %}<div class="item"><div><b>{{o[0]}} · {{o[1]}}</b><div class="muted">{{o[5] or 'Sem cliente'}} · {{o[4].strftime('%d/%m/%Y') if o[4] else ''}}</div></div><div>{{o[2]}} · {{o[3]}}</div></div>{% else %}<p class="muted">Nenhuma OS cadastrada.</p>{% endfor %}</section>"""
+        <section class="card"><h2>Ordens de serviço</h2>{% for o in linhas %}<div class="item"><div><b>{{o[0]}} · {{o[1]}}</b><div class="muted">{{o[5] or 'Sem cliente'}} · {{o[4].strftime('%d/%m/%Y') if o[4] else ''}} · {{o[3]}}</div></div><form method="post" action="{{url_for('ordem_status_app',numero=o[0])}}"><select name="status" onchange="this.form.submit()"><option value="aberta" {{'selected' if o[2]=='aberta'}}>Aberta</option><option value="agendada" {{'selected' if o[2]=='agendada'}}>Agendada</option><option value="em_execucao" {{'selected' if o[2]=='em_execucao'}}>Em execução</option><option value="aguardando" {{'selected' if o[2]=='aguardando'}}>Aguardando</option><option value="concluida" {{'selected' if o[2]=='concluida'}}>Concluída</option><option value="cancelada" {{'selected' if o[2]=='cancelada'}}>Cancelada</option></select></form></div>{% else %}<p class="muted">Nenhuma OS cadastrada.</p>{% endfor %}</section>"""
         return _pagina_operacao("Ordens de serviço",conteudo,clientes=clientes,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+    @app.route("/ordens-servico/<string:numero>/status",methods=["POST"])
+    @_exigir_login
+    def ordem_status_app(ctx,ns,numero):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        status=request.form.get("status")
+        if status not in ("aberta","agendada","em_execucao","aguardando","concluida","cancelada"): return "Status inválido.",400
+        with ns["conexao_db"]() as conn:
+            conn.execute("""UPDATE ordens_servico SET status=%s,
+                concluida_em=CASE WHEN %s='concluida' THEN CURRENT_TIMESTAMP ELSE concluida_em END,
+                atualizado_em=CURRENT_TIMESTAMP WHERE numero=%s AND empresa_id=%s""",
+                (status,status,numero,ctx["empresa_id"]))
+        return redirect(url_for("ordens_servico_app"))
 
     @app.route("/tarefas", methods=["GET","POST"])
     @_exigir_login
