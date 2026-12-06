@@ -25,6 +25,7 @@ MODULOS = {
     "automacoes": ("Automações", "Cadastro e controle de fluxos de atendimento e negócio."),
     "respostas": ("Respostas rápidas", "Biblioteca de mensagens padronizadas para a equipe."),
     "equipe": ("Caixa da equipe", "Atribuição e acompanhamento de conversas por atendente."),
+    "campanhas": ("Campanhas", "Comunicação com contatos que autorizaram receber marketing."),
 }
 
 # ---------------------------------------------------------------------------
