@@ -19,6 +19,7 @@ class IntegratedRouteContractTests(unittest.TestCase):
             ("/campanhas", "campanhas_app"),
             ("/agentes-ia", "agentes_ia_app"),
             ("/aprovacoes-ia", "aprovacoes_ia_app"),
+            ("/clientes/<int:cliente_id>/historico", "cliente_historico_app"),
         ):
             self.assertIn(f'@app.route("{path}"', routes)
             self.assertIn(f'"{endpoint}"', routes)
@@ -70,6 +71,14 @@ class IntegratedRouteContractTests(unittest.TestCase):
         self.assertIn("WHERE id=%s AND empresa_id=%s AND status='aguardando_aprovacao'", routes)
         self.assertIn('"ia_acao_"+novo', routes)
         self.assertIn("Aprovar registra autorização; não executa a ação", routes)
+
+
+    def test_customer_timeline_filters_every_related_record_by_tenant(self):
+        routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
+        self.assertIn("WHERE id=%s AND empresa_id=%s", routes)
+        self.assertIn("WHERE a.empresa_id=%s AND a.cliente_id=%s", routes)
+        self.assertIn("WHERE empresa_id=%s AND cliente_id=%s", routes)
+        self.assertIn("cliente_historico_app", routes)
 
 if __name__ == "__main__":
     unittest.main()
