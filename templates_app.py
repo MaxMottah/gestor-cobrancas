@@ -18,6 +18,11 @@ MODULOS = {
     "agenda": ("Agenda", "Serviços, profissionais e horários, com agendamento pelo WhatsApp."),
     "turmas": ("Turmas", "Turmas, alunos e mensalidades, com cobrança automática."),
     "ingressos": ("Ingressos", "Eventos, lotes e lista de quem pagou (nome e CPF)."),
+    "oportunidades": ("Pipeline comercial", "Negócios, clientes, valores previstos e acompanhamento."),
+    "projetos": ("Projetos", "Projetos, clientes, prazos e execução."),
+    "chamados": ("Suporte", "Chamados, prioridades, atendimento e SLA."),
+    "conhecimento": ("Base de conhecimento", "Fontes e respostas para orientar a IA da empresa."),
+    "automacoes": ("Automações", "Cadastro e controle de fluxos de atendimento e negócio."),
 }
 
 # ---------------------------------------------------------------------------
