@@ -21,7 +21,7 @@ ICONE_512 = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAgAAAAIABAMAAAAGVsnJAAAAEl
 # Início do dia de hoje em Belém, convertido para UTC (as datas do banco ficam em UTC).
 INICIO_DIA = "((date_trunc('day', now() AT TIME ZONE 'America/Belem')) AT TIME ZONE 'America/Belem') AT TIME ZONE 'UTC'"
 
-ROTAS_MODULO = {"produtos": "produtos_app", "agenda": "agenda_app", "turmas": "turmas_app", "ingressos": "ingressos_app", "oportunidades": "oportunidades_app", "projetos": "projetos_app", "chamados": "chamados_app", "conhecimento": "conhecimento_app", "automacoes": "automacoes_app", "respostas": "respostas_rapidas_app", "equipe": "caixa_equipe_app", "campanhas": "campanhas_app", "agentes": "agentes_ia_app", "aprovacoes": "aprovacoes_ia_app", "pedidos": "pedidos_app"}
+ROTAS_MODULO = {"produtos": "produtos_app", "agenda": "agenda_app", "turmas": "turmas_app", "ingressos": "ingressos_app", "oportunidades": "oportunidades_app", "projetos": "projetos_app", "chamados": "chamados_app", "conhecimento": "conhecimento_app", "automacoes": "automacoes_app", "respostas": "respostas_rapidas_app", "equipe": "caixa_equipe_app", "campanhas": "campanhas_app", "agentes": "agentes_ia_app", "aprovacoes": "aprovacoes_ia_app", "pedidos": "pedidos_app", "consentimentos": "consentimentos_app"}
 RAMOS_VALIDOS = {r[0] for r in T.RAMOS}
 
 
@@ -115,7 +115,7 @@ def registrar(app):
             aba = "conversas"
         elif p.startswith(("/vendas", "/cobrancas")):
             aba = "vendas"
-        elif p.startswith(("/clientes", "/servicos", "/orcamentos", "/ordens-servico", "/tarefas", "/agenda", "/negocio", "/oportunidades", "/projetos", "/chamados", "/conhecimento", "/automacoes", "/respostas-rapidas", "/caixa-equipe", "/campanhas", "/agentes-ia", "/aprovacoes-ia", "/pedidos")):
+        elif p.startswith(("/clientes", "/servicos", "/orcamentos", "/ordens-servico", "/tarefas", "/agenda", "/negocio", "/oportunidades", "/projetos", "/chamados", "/conhecimento", "/automacoes", "/respostas-rapidas", "/caixa-equipe", "/campanhas", "/agentes-ia", "/aprovacoes-ia", "/pedidos", "/consentimentos")):
             aba = "negocio"
         elif p.startswith(("/ajustes", "/admin")):
             aba = "ajustes"
