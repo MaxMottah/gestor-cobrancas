@@ -114,6 +114,13 @@ class IntegratedRouteContractTests(unittest.TestCase):
         self.assertIn("ON DELETE SET NULL (cliente_id)", migration)
         self.assertIn("uq_usuarios_empresas_empresa_usuario", migration)
 
+    def test_all_commercial_forms_use_the_shared_money_parser(self):
+        routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
+        self.assertIn('valor=float(_decimal_formulario(request.form.get("valor"), "0"))', routes)
+        self.assertIn('preco=float(_decimal_formulario(request.form.get("preco"), "0"))', routes)
+        self.assertIn('desconto=float(_decimal_formulario(request.form.get("desconto"), "0"))', routes)
+        self.assertNotIn('replace(".","").replace(",",".")', routes)
+
     def test_quote_money_parser_distinguishes_decimal_and_thousands_separators(self):
         routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
         self.assertIn("def _decimal_formulario(valor, padrao=\"0\"):", routes)
