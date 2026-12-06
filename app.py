@@ -1012,6 +1012,25 @@ def buscar_catalogo_comercial_empresa(empresa_id, texto_usuario):
     return resultados[:8]
 
 
+
+def buscar_fontes_conhecimento_empresa(empresa_id, limite=12):
+    """Carrega fontes ativas da base de conhecimento isoladas por empresa para o contexto da IA."""
+    try:
+        with conexao_db() as conn:
+            linhas = conn.execute("""
+                SELECT titulo, tipo, fonte, conteudo
+                  FROM base_conhecimento
+                 WHERE empresa_id=%s AND ativo=TRUE
+                 ORDER BY atualizado_em DESC, id DESC
+                 LIMIT %s
+            """, (empresa_id, limite)).fetchall()
+        return [{"titulo":r[0],"tipo":r[1],"fonte":r[2],"conteudo":r[3]} for r in linhas]
+    except Exception as erro:
+        # Migração pode ainda não estar instalada; não interromper o atendimento.
+        print("BASE_CONHECIMENTO_INDISPONIVEL", repr(erro), flush=True)
+        return []
+
+
 def gerar_mensagem_ia(empresa_id, client_name, service_desc, amount, due_date, pix_key):
     chave = pix_key or chave_pix(empresa_id)
     nome_pub = nome_publico(empresa_id)
@@ -2366,6 +2385,14 @@ def processar_lote_whatsapp(empresa_id, numero_cliente, lote):
 
     if not eh_serate and not servicos_achados and not catalogo_comercial:
         base_conhecimento = "- Nenhum serviço cadastrado para esta empresa. Use apenas o que o cliente informar e diga que a equipe confirma os detalhes."
+
+    fontes_empresa = buscar_fontes_conhecimento_empresa(empresa_id)
+    if fontes_empresa:
+        blocos_fontes = []
+        for fonte in fontes_empresa:
+            origem = f" (fonte: {fonte['fonte']})" if fonte.get("fonte") else ""
+            blocos_fontes.append(f"- {fonte['titulo']}{origem}: {fonte['conteudo']}")
+        base_conhecimento += "\nBase de conhecimento aprovada desta empresa (use como referência, sem inventar dados):\n" + "\n".join(blocos_fontes)
 
     historico_texto = "\n".join([
         f"{'Cliente' if r == 'cliente' else 'Serate'}: {m}"

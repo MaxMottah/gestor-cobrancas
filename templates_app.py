@@ -18,6 +18,18 @@ MODULOS = {
     "agenda": ("Agenda", "Serviços, profissionais e horários, com agendamento pelo WhatsApp."),
     "turmas": ("Turmas", "Turmas, alunos e mensalidades, com cobrança automática."),
     "ingressos": ("Ingressos", "Eventos, lotes e lista de quem pagou (nome e CPF)."),
+    "oportunidades": ("Pipeline comercial", "Negócios, clientes, valores previstos e acompanhamento."),
+    "projetos": ("Projetos", "Projetos, clientes, prazos e execução."),
+    "chamados": ("Suporte", "Chamados, prioridades, atendimento e SLA."),
+    "conhecimento": ("Base de conhecimento", "Fontes e respostas para orientar a IA da empresa."),
+    "automacoes": ("Automações", "Cadastro e controle de fluxos de atendimento e negócio."),
+    "respostas": ("Respostas rápidas", "Biblioteca de mensagens padronizadas para a equipe."),
+    "equipe": ("Caixa da equipe", "Atribuição e acompanhamento de conversas por atendente."),
+    "campanhas": ("Campanhas", "Comunicação com contatos que autorizaram receber marketing."),
+    "agentes": ("Agentes de IA", "Perfis de atendimento e ferramentas com aprovação obrigatória."),
+    "aprovacoes": ("Aprovações da IA", "Revisão humana e trilha de auditoria das ações propostas."),
+    "pedidos": ("Pedidos", "Itens, valores, descontos e acompanhamento do pedido."),
+    "consentimentos": ("Consentimentos", "Preferências, autorizações e revogações de contato."),
 }
 
 # ---------------------------------------------------------------------------
