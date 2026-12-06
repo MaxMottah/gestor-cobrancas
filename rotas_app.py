@@ -1114,6 +1114,38 @@ def registrar(app):
 
 
 
+    # ----------------------- Preferências e consentimentos de contato -----------------------
+    @app.route("/consentimentos",methods=["GET","POST"])
+    @_exigir_login
+    def consentimentos_app(ctx,ns):
+        eid=ctx["empresa_id"]; aviso=None
+        if request.method=="POST":
+            if not _pode_escrever(ctx): return "Sem permissão.",403
+            phone="".join(ch for ch in (request.form.get("phone") or "") if ch.isdigit())
+            finalidade=request.form.get("finalidade")
+            permitido=request.form.get("permitido")=="1"
+            origem=(request.form.get("origem") or "painel").strip()[:120]
+            if len(phone)<10 or finalidade not in ("atendimento","marketing","notificacoes"):
+                aviso="Informe telefone válido e finalidade."
+            else:
+                with ns["conexao_db"]() as conn:
+                    conn.execute("""INSERT INTO consentimentos_contato(empresa_id,phone,finalidade,permitido,origem)
+                        VALUES(%s,%s,%s,%s,%s)
+                        ON CONFLICT(empresa_id,phone,finalidade) DO UPDATE SET
+                        permitido=EXCLUDED.permitido,origem=EXCLUDED.origem,registrado_em=now()""",
+                        (eid,phone,finalidade,permitido,origem))
+                return redirect(url_for("consentimentos_app",salvo=1))
+        with ns["conexao_db"]() as conn:
+            linhas=conn.execute("""SELECT cc.phone,cc.finalidade,cc.permitido,cc.origem,cc.registrado_em,c.nome
+                FROM consentimentos_contato cc LEFT JOIN clientes c
+                ON c.empresa_id=cc.empresa_id AND c.telefone=cc.phone
+                WHERE cc.empresa_id=%s ORDER BY cc.registrado_em DESC LIMIT 300""",(eid,)).fetchall()
+        conteudo_html="""<section class="card"><h2>Registrar preferência</h2><p class="muted">Guarde a origem e a finalidade. O contato pode revogar a autorização posteriormente.</p><form method="post"><div class="grid"><label>Telefone *</label><input name="phone" required inputmode="numeric" placeholder="DDD + número"><label>Finalidade<select name="finalidade"><option value="atendimento">Atendimento</option><option value="marketing">Marketing</option><option value="notificacoes">Notificações</option></select></label><label>Preferência<select name="permitido"><option value="1">Autorizou</option><option value="0">Não autorizou / revogou</option></select></label><label>Origem<input name="origem" value="painel" maxlength="120"></label></div><button>Salvar preferência</button></form></section>
+        <section class="card"><h2>Registro de consentimentos</h2>{% for c in linhas %}<div class="item"><div><b>{{c[5] or c[0]}}</b><div class="muted">{{c[1]}} · {{c[3] or 'Origem não informada'}} · {{c[4].strftime('%d/%m/%Y %H:%M') if c[4] else ''}}</div></div><span class="pilula {{'ok' if c[2] else 'av'}}">{{'Autorizado' if c[2] else 'Revogado / não autorizado'}}</span></div>{% else %}<p class="muted">Nenhum registro ainda.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Consentimentos e preferências",conteudo_html,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+
+
 _gancho_instalado = False
 
 
