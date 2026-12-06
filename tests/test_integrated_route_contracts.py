@@ -21,10 +21,11 @@ class IntegratedRouteContractTests(unittest.TestCase):
             ("/aprovacoes-ia", "aprovacoes_ia_app"),
             ("/clientes/<int:cliente_id>/historico", "cliente_historico_app"),
             ("/pedidos", "pedidos_app"),
+            ("/consentimentos", "consentimentos_app"),
         ):
             self.assertIn(f'@app.route("{path}"', routes)
             self.assertIn(f'"{endpoint}"', routes)
-        for module in ("oportunidades", "projetos", "chamados", "conhecimento", "automacoes", "respostas", "equipe", "campanhas", "agentes", "aprovacoes", "pedidos"):
+        for module in ("oportunidades", "projetos", "chamados", "conhecimento", "automacoes", "respostas", "equipe", "campanhas", "agentes", "aprovacoes", "pedidos", "consentimentos"):
             self.assertIn(f'"{module}":', templates)
 
     def test_mutations_are_company_scoped(self):
@@ -87,6 +88,13 @@ class IntegratedRouteContractTests(unittest.TestCase):
         self.assertIn("FROM produtos_catalogo WHERE id=%s AND empresa_id=%s AND ativo=TRUE", routes)
         self.assertIn("INSERT INTO itens_pedido(empresa_id,pedido_id,produto_id,descricao,quantidade,valor_unitario,total)", routes)
         self.assertIn("UPDATE pedidos SET status=%s WHERE id=%s AND empresa_id=%s", routes)
+
+
+    def test_contact_consent_supports_revocation_and_tenant_scope(self):
+        routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
+        self.assertIn("ON CONFLICT(empresa_id,phone,finalidade) DO UPDATE", routes)
+        self.assertIn("permitido=EXCLUDED.permitido", routes)
+        self.assertIn("Revogado / não autorizado", routes)
 
 if __name__ == "__main__":
     unittest.main()
