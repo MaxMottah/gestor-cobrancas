@@ -2139,6 +2139,25 @@ def cobrancas():
     )
 
 
+
+def sincronizar_cliente_whatsapp(empresa_id, telefone):
+    """Cria/atualiza a presença do contato no CRM sem sobrescrever dados manuais."""
+    numero = somente_digitos(str(telefone or ""))
+    if len(numero) < 10:
+        return
+    try:
+        with conexao_db() as conn:
+            conn.execute("""
+                INSERT INTO clientes (empresa_id,nome,telefone,origem)
+                VALUES (%s,%s,%s,'whatsapp')
+                ON CONFLICT (empresa_id,telefone) DO UPDATE
+                    SET atualizado_em=CURRENT_TIMESTAMP
+            """, (empresa_id, numero, numero))
+    except Exception as erro:
+        # O CRM é opcional até a migração ser instalada; não interromper o atendimento.
+        print("CRM_WHATSAPP_SYNC_INDISPONIVEL", repr(erro), flush=True)
+
+
 def processar_lote_whatsapp(empresa_id, numero_cliente, lote):
     """Processa um lote já reivindicado da fila, fora da requisição do webhook."""
     if not lote:
@@ -2147,6 +2166,7 @@ def processar_lote_whatsapp(empresa_id, numero_cliente, lote):
     final_tel = str(numero_cliente)[-4:]
     nome_pub = nome_publico(empresa_id)
     eh_serate = (empresa_id == SERATE_EMPRESA_ID)
+    sincronizar_cliente_whatsapp(empresa_id, numero_cliente)
 
     textos_lote = [linha[1].strip() for linha in lote if linha[1] and linha[1].strip()]
     msg_recebida = "\n".join(textos_lote) or "[Imagem enviada pelo cliente]"
