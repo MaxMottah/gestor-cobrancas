@@ -44,6 +44,14 @@ class IntegratedRouteContractTests(unittest.TestCase):
         routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
         self.assertIn("O executor ainda não está habilitado", routes)
 
+    def test_manual_automation_executes_only_allowlisted_task_action(self):
+        routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
+        self.assertIn('/automacoes/<int:fluxo_id>/executar', routes)
+        self.assertIn('passo.get("acao")!="criar_tarefa"', routes)
+        self.assertIn('INSERT INTO tarefas(empresa_id,titulo,descricao,prioridade)', routes)
+        self.assertIn("INSERT INTO execucoes_automacao", routes)
+        self.assertIn('WHERE id=%s AND empresa_id=%s', routes)
+
 
     def test_shared_inbox_and_ai_tools_are_company_scoped(self):
         routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
