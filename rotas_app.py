@@ -938,6 +938,66 @@ def registrar(app):
 
 
 
+    # -------------------------- Agentes IA e ferramentas autorizáveis --------------------------
+    @app.route("/agentes-ia", methods=["GET","POST"])
+    @_exigir_login
+    def agentes_ia_app(ctx,ns):
+        eid=ctx["empresa_id"]; aviso=None
+        ferramentas=("consultar_cliente","criar_oportunidade","criar_orcamento","criar_tarefa","abrir_chamado","gerar_pix")
+        if request.method=="POST":
+            if not _pode_escrever(ctx): return "Sem permissão.",403
+            nome=(request.form.get("nome") or "").strip()[:120]
+            objetivo=(request.form.get("objetivo") or "").strip()[:500]
+            instrucoes=(request.form.get("instrucoes") or "").strip()[:8000]
+            if len(nome)<2 or len(instrucoes)<10: aviso="Informe nome e instruções (mínimo 10 caracteres)."
+            else:
+                try:
+                    with ns["conexao_db"]() as conn:
+                        conn.execute("""INSERT INTO agentes_ia(empresa_id,nome,objetivo,instrucoes,modelo,ativo,exige_aprovacao)
+                            VALUES(%s,%s,%s,%s,%s,TRUE,TRUE)""",
+                            (eid,nome,objetivo,instrucoes,(request.form.get("modelo") or "gemini").strip()[:60]))
+                    return redirect(url_for("agentes_ia_app",salvo=1))
+                except Exception as erro: print("AGENTE_IA_ERRO",repr(erro),flush=True); aviso="Não foi possível criar o agente."
+        with ns["conexao_db"]() as conn:
+            agentes=conn.execute("""SELECT id,nome,objetivo,modelo,ativo,exige_aprovacao
+                FROM agentes_ia WHERE empresa_id=%s ORDER BY criado_em DESC LIMIT 100""",(eid,)).fetchall()
+            tools=conn.execute("""SELECT id,agente_id,ferramenta,habilitada,exige_confirmacao
+                FROM agentes_ia_ferramentas WHERE empresa_id=%s ORDER BY agente_id,ferramenta""",(eid,)).fetchall()
+        conteudo_html="""<section class="card"><h2>Criar agente</h2><p class="muted">Agentes são perfis de IA. Ferramentas começam desativadas e exigem confirmação. Ainda não executam ações no sistema.</p><form method="post"><div class="grid"><label>Nome *<input name="nome" required maxlength="120"></label><label>Modelo<input name="modelo" value="gemini"></label><label>Objetivo<input name="objetivo" maxlength="500"></label></div><p><label>Instruções *</label><textarea name="instrucoes" required minlength="10" maxlength="8000"></textarea></p><button>Criar agente</button></form></section>
+        <section class="card"><h2>Agentes configurados</h2>{% for a in agentes %}<div class="item"><div><b>{{a[1]}}</b><div class="muted">{{a[2] or 'Sem objetivo'}} · {{a[3]}} · {{'Ativo' if a[4] else 'Pausado'}} · {{'Aprovação obrigatória' if a[5] else 'Sem aprovação'}}</div><form method="post" action="{{url_for('agente_status_app',agente_id=a[0])}}"><input type="hidden" name="ativo" value="{{'0' if a[4] else '1'}}"><button style="width:auto">{{'Pausar' if a[4] else 'Ativar'}}</button></form>
+        <form method="post" action="{{url_for('agente_ferramenta_app',agente_id=a[0])}}"><label>Ferramenta<select name="ferramenta">{% for f in ferramentas %}<option value="{{f}}">{{f}}</option>{% endfor %}</select></label><input type="hidden" name="habilitada" value="1"><button style="width:auto">Habilitar com confirmação</button></form>
+        {% for t in tools if t[1]==a[0] %}<div class="muted">{{t[2]}} · {{'Habilitada' if t[3] else 'Desativada'}} · confirmação {{'obrigatória' if t[4] else 'não exigida'}}</div>{% endfor %}
+        </div></div>{% else %}<p class="muted">Nenhum agente cadastrado.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Agentes de IA",conteudo_html,agentes=agentes,tools=tools,ferramentas=ferramentas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+    @app.route("/agentes-ia/<int:agente_id>/status",methods=["POST"])
+    @_exigir_login
+    def agente_status_app(ctx,ns,agente_id):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        ativo=request.form.get("ativo")=="1"
+        with ns["conexao_db"]() as conn:
+            conn.execute("UPDATE agentes_ia SET ativo=%s WHERE id=%s AND empresa_id=%s",(ativo,agente_id,ctx["empresa_id"]))
+        return redirect(url_for("agentes_ia_app"))
+
+    @app.route("/agentes-ia/<int:agente_id>/ferramenta",methods=["POST"])
+    @_exigir_login
+    def agente_ferramenta_app(ctx,ns,agente_id):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        permitidas=("consultar_cliente","criar_oportunidade","criar_orcamento","criar_tarefa","abrir_chamado","gerar_pix")
+        ferramenta=request.form.get("ferramenta")
+        habilitada=request.form.get("habilitada")=="1"
+        if ferramenta not in permitidas: return "Ferramenta inválida.",400
+        with ns["conexao_db"]() as conn:
+            if not conn.execute("SELECT 1 FROM agentes_ia WHERE id=%s AND empresa_id=%s",(agente_id,ctx["empresa_id"])).fetchone():
+                return "Agente não encontrado.",404
+            conn.execute("""INSERT INTO agentes_ia_ferramentas(empresa_id,agente_id,ferramenta,habilitada,exige_confirmacao)
+                VALUES(%s,%s,%s,%s,TRUE)
+                ON CONFLICT(empresa_id,agente_id,ferramenta) DO UPDATE SET habilitada=EXCLUDED.habilitada,exige_confirmacao=TRUE""",
+                (ctx["empresa_id"],agente_id,ferramenta,habilitada))
+        return redirect(url_for("agentes_ia_app"))
+
+
+
 _gancho_instalado = False
 
 
