@@ -116,13 +116,7 @@ def registrar(app):
             aba = "conversas"
         elif p.startswith(("/vendas", "/cobrancas")):
             aba = "vendas"
-        elif p.startswith("/clientes"):
-            aba = "clientes"
-        elif p.startswith("/servicos"):
-            aba = "servicos"
-        elif p.startswith(("/orcamentos", "/ordens-servico", "/tarefas", "/agenda")):
-            aba = "negocio"
-        elif p.startswith("/negocio"):
+        elif p.startswith(("/clientes", "/servicos", "/orcamentos", "/ordens-servico", "/tarefas", "/agenda", "/negocio")):
             aba = "negocio"
         elif p.startswith(("/ajustes", "/admin")):
             aba = "ajustes"
