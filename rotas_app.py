@@ -491,7 +491,7 @@ def registrar(app):
             titulo=(request.form.get("titulo") or "").strip()[:180]
             descricao=(request.form.get("descricao") or "").strip() or None
             try:
-                valor=float((request.form.get("total") or "0").replace(".","").replace(",","."))
+                valor=float(_decimal_formulario(request.form.get("total"), "0"))
                 cliente_id=int(request.form.get("cliente_id") or 0) or None
                 if len(titulo)<2 or valor<0: raise ValueError()
                 with ns["conexao_db"]() as conn:
@@ -641,7 +641,7 @@ def registrar(app):
             if not _pode_escrever(ctx): return "Sem permissão.",403
             titulo=(request.form.get("titulo") or "").strip()[:180]
             try:
-                valor=float((request.form.get("valor") or "0").replace(".","").replace(",","."))
+                valor=float(_decimal_formulario(request.form.get("valor"), "0"))
                 cliente=int(request.form.get("cliente_id") or 0) or None
                 if len(titulo)<2 or valor<0: raise ValueError()
                 with ns["conexao_db"]() as conn:
@@ -812,7 +812,7 @@ def registrar(app):
             if not _pode_escrever(ctx): return "Sem permissão.",403
             nome=(request.form.get("nome") or "").strip()[:180]; sku=(request.form.get("sku") or "").strip()[:80] or None
             try:
-                preco=float((request.form.get("preco") or "0").replace(".","").replace(",","."))
+                preco=float(_decimal_formulario(request.form.get("preco"), "0"))
                 if len(nome)<2 or preco<0: raise ValueError()
                 with ns["conexao_db"]() as conn: conn.execute("INSERT INTO produtos_catalogo(empresa_id,nome,sku,descricao,preco) VALUES(%s,%s,%s,%s,%s)",
                     (eid,nome,sku,(request.form.get("descricao") or "").strip()[:2000],preco))
