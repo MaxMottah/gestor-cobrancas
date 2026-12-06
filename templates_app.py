@@ -24,7 +24,7 @@ MODULOS = {
 # CSS e menu inferior (injetados em TODAS as telas do painel)
 # ---------------------------------------------------------------------------
 CSS_NAV = r"""
-.navinf { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); background: var(--card); border-top: 1px solid var(--borda); padding: 6px 2px calc(6px + env(safe-area-inset-bottom, 0px)); }
+.navinf { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--card); border-top: 1px solid var(--borda); padding: 6px 2px calc(6px + env(safe-area-inset-bottom, 0px)); }
 .navinf a { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; font-size: 11px; color: var(--txt2); }
 .navinf a svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .navinf a.ativo { color: var(--verde); font-weight: 600; }
@@ -47,8 +47,6 @@ NAV_HTML = r"""
   <a href="{{ url_for('index') }}" class="{{ 'ativo' if aba_ativa == 'inicio' else '' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Início</a>
   <a href="{{ url_for('chat_painel') }}" class="{{ 'ativo' if aba_ativa == 'conversas' else '' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Conversas</a>
   <a href="{{ url_for('vendas_app') }}" class="{{ 'ativo' if aba_ativa == 'vendas' else '' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>Vendas</a>
-  <a href="{{ url_for('clientes_app') }}" class="{{ 'ativo' if aba_ativa == 'clientes' else '' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1"/><path d="M17 11a3 3 0 1 0 0-6M19 14a5 5 0 0 1 2 4v2"/></svg>Clientes</a>
-  <a href="{{ url_for('servicos_empresa_app') }}" class="{{ 'ativo' if aba_ativa == 'servicos' else '' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="18" cy="17" r="3"/></svg>Serviços</a>
   <a href="{{ url_for('negocio_app') }}" class="{{ 'ativo' if aba_ativa == 'negocio' else '' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9l1-5h14l1 5"/><path d="M4 9a2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 6 0 2.5 2.5 0 0 0 5 0"/><path d="M5 12v8h14v-8"/></svg>Meu negócio</a>
   <a href="{{ url_for('ajustes_app') }}" class="{{ 'ativo' if aba_ativa == 'ajustes' else '' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Ajustes</a>
 </nav>
@@ -278,6 +276,11 @@ NEGOCIO_TEMPLATE = _pagina("Meu negócio", r"""
       {% for m in negocio.outros %}
       <a class="atalho" href="{{ url_for(m.rota) }}"><b>{{ m.nome }}</b><small>{{ m.desc }}</small></a>
       {% endfor %}
+    </div>
+    <div class="mut" style="margin:8px 2px -6px">Relacionamento e catálogo</div>
+    <div class="atalhos">
+      <a class="atalho" href="{{ url_for('clientes_app') }}"><b>Clientes</b><small>Cadastro e histórico da base de clientes.</small></a>
+      <a class="atalho" href="{{ url_for('servicos_empresa_app') }}"><b>Serviços</b><small>Catálogo, categorias e preços de referência.</small></a>
     </div>
     <div class="mut" style="margin:8px 2px -6px">Gestão da operação</div>
     <div class="atalhos">
