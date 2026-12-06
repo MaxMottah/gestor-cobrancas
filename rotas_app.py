@@ -438,6 +438,153 @@ def registrar(app):
         """,servicos=itens,termo=termo,aviso=aviso,csrf=csrf)
 
 
+    # -------------------------------- Operação comercial e campo --------------------------------
+    _BASE_OPERACAO = """
+    <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>{{titulo}} · SERATE</title><style>
+    *{box-sizing:border-box}body{margin:0;background:Canvas;color:CanvasText;font:15px system-ui,sans-serif}
+    main{max-width:1050px;margin:auto;padding:20px}a{color:inherit}.muted{opacity:.7}
+    .card{border:1px solid #8885;border-radius:14px;padding:16px;margin:14px 0}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+    input,textarea,select,button{width:100%;padding:11px;border:1px solid #8888;border-radius:9px;background:Canvas;color:CanvasText;font:inherit}
+    textarea{min-height:75px}button{background:#0f6e56;color:white;border:0;font-weight:650;cursor:pointer}
+    .item{padding:13px 0;border-top:1px solid #8884;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+    .notice{background:#0f6e5620;padding:10px;border-radius:9px}.search{display:flex;gap:8px}
+    </style></head><body><main><a href="/">← Início</a><h1>{{titulo}}</h1>
+    {% if salvo %}<p class="notice">Registro salvo.</p>{% endif %}{% if aviso %}<p class="notice">{{aviso}}</p>{% endif %}
+    {{conteudo|safe}}</main></body></html>
+    """
+    def _pagina_operacao(titulo, conteudo, **dados):
+        return render_template_string(_BASE_OPERACAO,titulo=titulo,conteudo=conteudo,**dados)
+
+    def _pode_escrever(ctx):
+        return ctx.get("papel") in ("dono","admin","atendente") or ctx.get("superadmin")
+
+    @app.route("/orcamentos", methods=["GET","POST"])
+    @_exigir_login
+    def orcamentos_app(ctx, ns):
+        eid=ctx["empresa_id"]; aviso=None
+        if request.method=="POST":
+            if not _pode_escrever(ctx): return "Sem permissão.",403
+            titulo=(request.form.get("titulo") or "").strip()[:180]
+            descricao=(request.form.get("descricao") or "").strip() or None
+            try:
+                valor=float((request.form.get("total") or "0").replace(".","").replace(",","."))
+                cliente_id=int(request.form.get("cliente_id") or 0) or None
+                if len(titulo)<2 or valor<0: raise ValueError()
+                with ns["conexao_db"]() as conn:
+                    if cliente_id and not conn.execute("SELECT 1 FROM clientes WHERE id=%s AND empresa_id=%s",(cliente_id,eid)).fetchone():
+                        raise ValueError()
+                    prox=conn.execute("SELECT COALESCE(MAX(id),0)+1 FROM orcamentos WHERE empresa_id=%s",(eid,)).fetchone()[0]
+                    numero=f"ORC-{prox:06d}"
+                    conn.execute("""INSERT INTO orcamentos(empresa_id,cliente_id,numero,titulo,descricao,subtotal,total)
+                                    VALUES(%s,%s,%s,%s,%s,%s,%s)""",(eid,cliente_id,numero,titulo,descricao,valor,valor))
+                return redirect(url_for("orcamentos_app",salvo=1))
+            except ValueError: aviso="Confira título, cliente e valor."
+            except Exception as erro:
+                print("ORCAMENTO_ERRO",repr(erro),flush=True); aviso="Falha ao salvar. Confira a migração operacional."
+        with ns["conexao_db"]() as conn:
+            clientes=conn.execute("SELECT id,nome FROM clientes WHERE empresa_id=%s ORDER BY nome LIMIT 300",(eid,)).fetchall()
+            linhas=conn.execute("""SELECT o.numero,o.titulo,o.total,o.status,o.criado_em,c.nome
+                FROM orcamentos o LEFT JOIN clientes c ON c.id=o.cliente_id AND c.empresa_id=o.empresa_id
+                WHERE o.empresa_id=%s ORDER BY o.criado_em DESC LIMIT 100""",(eid,)).fetchall()
+        conteudo="""<section class="card"><h2>Novo orçamento</h2><form method="post"><div class="grid">
+        <label>Título *<input name="titulo" required maxlength="180"></label><label>Cliente<select name="cliente_id"><option value="">Sem cliente vinculado</option>{% for c in clientes %}<option value="{{c[0]}}">{{c[1]}}</option>{% endfor %}</select></label>
+        <label>Valor total (R$)<input name="total" inputmode="decimal" placeholder="0,00" required></label></div>
+        <p><label>Descrição<textarea name="descricao" maxlength="3000"></textarea></label></p><button>Salvar orçamento</button></form></section>
+        <section class="card"><h2>Orçamentos recentes</h2>{% for o in linhas %}<div class="item"><div><b>{{o[0]}} · {{o[1]}}</b><div class="muted">{{o[5] or 'Sem cliente'}} · {{o[4].strftime('%d/%m/%Y') if o[4] else ''}}</div></div><div><b>R$ {{'%.2f'|format(o[2])|replace('.',',')}}</b><div class="muted">{{o[3]}}</div></div></div>{% else %}<p class="muted">Nenhum orçamento cadastrado.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Orçamentos",conteudo,clientes=clientes,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+    @app.route("/ordens-servico", methods=["GET","POST"])
+    @_exigir_login
+    def ordens_servico_app(ctx, ns):
+        eid=ctx["empresa_id"]; aviso=None
+        if request.method=="POST":
+            if not _pode_escrever(ctx): return "Sem permissão.",403
+            titulo=(request.form.get("titulo") or "").strip()[:180]; descricao=(request.form.get("descricao") or "").strip() or None
+            try:
+                cliente_id=int(request.form.get("cliente_id") or 0) or None
+                prioridade=request.form.get("prioridade") or "normal"
+                if len(titulo)<2 or prioridade not in ("baixa","normal","alta","urgente"): raise ValueError()
+                with ns["conexao_db"]() as conn:
+                    if cliente_id and not conn.execute("SELECT 1 FROM clientes WHERE id=%s AND empresa_id=%s",(cliente_id,eid)).fetchone(): raise ValueError()
+                    prox=conn.execute("SELECT COALESCE(MAX(id),0)+1 FROM ordens_servico WHERE empresa_id=%s",(eid,)).fetchone()[0]
+                    conn.execute("""INSERT INTO ordens_servico(empresa_id,cliente_id,numero,titulo,descricao,prioridade)
+                                    VALUES(%s,%s,%s,%s,%s,%s)""",(eid,cliente_id,f"OS-{prox:06d}",titulo,descricao,prioridade))
+                return redirect(url_for("ordens_servico_app",salvo=1))
+            except ValueError: aviso="Confira os dados e a prioridade."
+            except Exception as erro: print("OS_ERRO",repr(erro),flush=True); aviso="Falha ao salvar. Confira a migração operacional."
+        with ns["conexao_db"]() as conn:
+            clientes=conn.execute("SELECT id,nome FROM clientes WHERE empresa_id=%s ORDER BY nome LIMIT 300",(eid,)).fetchall()
+            linhas=conn.execute("""SELECT o.numero,o.titulo,o.status,o.prioridade,o.criado_em,c.nome FROM ordens_servico o
+                LEFT JOIN clientes c ON c.id=o.cliente_id AND c.empresa_id=o.empresa_id
+                WHERE o.empresa_id=%s ORDER BY o.criado_em DESC LIMIT 100""",(eid,)).fetchall()
+        conteudo="""<section class="card"><h2>Abrir ordem de serviço</h2><form method="post"><div class="grid">
+        <label>Serviço / título *<input name="titulo" required maxlength="180"></label><label>Cliente<select name="cliente_id"><option value="">Selecionar depois</option>{% for c in clientes %}<option value="{{c[0]}}">{{c[1]}}</option>{% endfor %}</select></label>
+        <label>Prioridade<select name="prioridade"><option>normal</option><option>baixa</option><option>alta</option><option>urgente</option></select></label></div>
+        <p><label>Descrição<textarea name="descricao" maxlength="3000"></textarea></label></p><button>Abrir OS</button></form></section>
+        <section class="card"><h2>Ordens de serviço</h2>{% for o in linhas %}<div class="item"><div><b>{{o[0]}} · {{o[1]}}</b><div class="muted">{{o[5] or 'Sem cliente'}} · {{o[4].strftime('%d/%m/%Y') if o[4] else ''}}</div></div><div>{{o[2]}} · {{o[3]}}</div></div>{% else %}<p class="muted">Nenhuma OS cadastrada.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Ordens de serviço",conteudo,clientes=clientes,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+    @app.route("/tarefas", methods=["GET","POST"])
+    @_exigir_login
+    def tarefas_app(ctx, ns):
+        eid=ctx["empresa_id"]; aviso=None
+        if request.method=="POST":
+            if not _pode_escrever(ctx): return "Sem permissão.",403
+            titulo=(request.form.get("titulo") or "").strip()[:180]; prazo=(request.form.get("prazo") or "").strip() or None
+            try:
+                if len(titulo)<2: raise ValueError()
+                with ns["conexao_db"]() as conn:
+                    conn.execute("INSERT INTO tarefas(empresa_id,titulo,prazo,prioridade) VALUES(%s,%s,%s,%s)",
+                                 (eid,titulo,prazo,request.form.get("prioridade") if request.form.get("prioridade") in ("baixa","normal","alta") else "normal"))
+                return redirect(url_for("tarefas_app",salvo=1))
+            except ValueError: aviso="Informe um título válido."
+            except Exception as erro: print("TAREFA_ERRO",repr(erro),flush=True); aviso="Falha ao salvar. Confira a migração operacional."
+        with ns["conexao_db"]() as conn:
+            linhas=conn.execute("SELECT id,titulo,status,prioridade,prazo FROM tarefas WHERE empresa_id=%s ORDER BY (prazo IS NULL),prazo DESC,criado_em DESC LIMIT 150",(eid,)).fetchall()
+        conteudo="""<section class="card"><h2>Nova tarefa</h2><form method="post"><div class="grid">
+        <label>Tarefa *<input name="titulo" required maxlength="180"></label><label>Prazo<input name="prazo" type="datetime-local"></label>
+        <label>Prioridade<select name="prioridade"><option>normal</option><option>baixa</option><option>alta</option></select></label></div><p><button>Criar tarefa</button></p></form></section>
+        <section class="card"><h2>Lista de tarefas</h2>{% for t in linhas %}<div class="item"><div><b>{{t[1]}}</b><div class="muted">{{t[3]}} · {{t[4].strftime('%d/%m/%Y %H:%M') if t[4] else 'Sem prazo'}}</div></div>
+        <form method="post" action="{{url_for('tarefa_status_app', tarefa_id=t[0])}}" style="min-width:150px"><select name="status" onchange="this.form.submit()"><option value="pendente" {{'selected' if t[2]=='pendente'}}>Pendente</option><option value="em_andamento" {{'selected' if t[2]=='em_andamento'}}>Em andamento</option><option value="concluida" {{'selected' if t[2]=='concluida'}}>Concluída</option><option value="cancelada" {{'selected' if t[2]=='cancelada'}}>Cancelada</option></select></form></div>{% else %}<p class="muted">Nenhuma tarefa cadastrada.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Tarefas",conteudo,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+    @app.route("/tarefas/<int:tarefa_id>/status",methods=["POST"])
+    @_exigir_login
+    def tarefa_status_app(tarefa_id,ctx,ns):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        status=request.form.get("status")
+        if status not in ("pendente","em_andamento","concluida","cancelada"): return "Status inválido.",400
+        with ns["conexao_db"]() as conn:
+            conn.execute("UPDATE tarefas SET status=%s WHERE id=%s AND empresa_id=%s",(status,tarefa_id,ctx["empresa_id"]))
+        return redirect(url_for("tarefas_app"))
+
+    @app.route("/agenda", methods=["GET","POST"])
+    @_exigir_login
+    def agenda_operacional_app(ctx, ns):
+        eid=ctx["empresa_id"]; aviso=None
+        if request.method=="POST":
+            if not _pode_escrever(ctx): return "Sem permissão.",403
+            titulo=(request.form.get("titulo") or "").strip()[:180]; inicio=(request.form.get("inicio") or "").strip(); fim=(request.form.get("fim") or "").strip() or None
+            try:
+                if len(titulo)<2 or not inicio: raise ValueError()
+                with ns["conexao_db"]() as conn:
+                    conn.execute("INSERT INTO agenda_compromissos(empresa_id,titulo,inicio,fim,descricao) VALUES(%s,%s,%s,%s,%s)",
+                                 (eid,titulo,inicio,fim,(request.form.get("descricao") or "").strip() or None))
+                return redirect(url_for("agenda_operacional_app",salvo=1))
+            except ValueError: aviso="Informe título e horário válidos."
+            except Exception as erro: print("AGENDA_ERRO",repr(erro),flush=True); aviso="Falha ao salvar. Confira a migração operacional."
+        with ns["conexao_db"]() as conn:
+            linhas=conn.execute("SELECT titulo,inicio,fim,status,descricao FROM agenda_compromissos WHERE empresa_id=%s AND status<>'cancelado' ORDER BY inicio LIMIT 150",(eid,)).fetchall()
+        conteudo="""<section class="card"><h2>Novo compromisso</h2><form method="post"><div class="grid">
+        <label>Compromisso *<input name="titulo" required maxlength="180"></label><label>Início *<input type="datetime-local" name="inicio" required></label>
+        <label>Fim<input type="datetime-local" name="fim"></label></div><p><label>Observações<textarea name="descricao" maxlength="2000"></textarea></label></p><button>Agendar</button></form></section>
+        <section class="card"><h2>Agenda</h2>{% for a in linhas %}<div class="item"><div><b>{{a[0]}}</b><div class="muted">{{a[1].strftime('%d/%m/%Y %H:%M')}}{% if a[2] %} até {{a[2].strftime('%H:%M')}}{% endif %} · {{a[3]}}</div>{% if a[4] %}<div class="muted">{{a[4]}}</div>{% endif %}</div></div>{% else %}<p class="muted">Agenda vazia.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Agenda",conteudo,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+
+
 _gancho_instalado = False
 
 
