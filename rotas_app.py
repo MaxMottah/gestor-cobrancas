@@ -445,7 +445,7 @@ def registrar(app):
         # pelo before_request verificar_csrf() do app principal.
         csrf = _ns_atual()["csrf_token"]()
         conteudo = re.sub(
-            r'(<form\\b(?=[^>]*\\bmethod=["\\']post["\\'])[^>]*>)',
+            r'(<form\b[^>]*\bmethod="post"[^>]*>)',
             lambda m: m.group(1) + '<input type="hidden" name="csrf_token" value="' + csrf + '">',
             conteudo,
             flags=re.IGNORECASE,
