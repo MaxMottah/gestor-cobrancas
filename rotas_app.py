@@ -93,7 +93,7 @@ def _exigir_login(funcao):
         ctx = ns["contexto_atual"]()
         if not ctx:
             return redirect(url_for("login", next=request.full_path))
-        return funcao(ctx, ns)
+        return funcao(ctx, ns, *args, **kwargs)
     return wrapper
 
 
@@ -500,7 +500,7 @@ def registrar(app):
 
     @app.route("/orcamentos/<string:numero>/status",methods=["POST"])
     @_exigir_login
-    def orcamento_status_app(numero,ctx,ns):
+    def orcamento_status_app(ctx,ns,numero):
         if not _pode_escrever(ctx): return "Sem permissão.",403
         status=request.form.get("status")
         if status not in ("rascunho","enviado","aprovado","recusado","cancelado"): return "Status inválido.",400
@@ -566,7 +566,7 @@ def registrar(app):
 
     @app.route("/tarefas/<int:tarefa_id>/status",methods=["POST"])
     @_exigir_login
-    def tarefa_status_app(tarefa_id,ctx,ns):
+    def tarefa_status_app(ctx,ns,tarefa_id):
         if not _pode_escrever(ctx): return "Sem permissão.",403
         status=request.form.get("status")
         if status not in ("pendente","em_andamento","concluida","cancelada"): return "Status inválido.",400
