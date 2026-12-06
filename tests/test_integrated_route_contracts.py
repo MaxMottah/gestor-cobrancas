@@ -105,6 +105,15 @@ class IntegratedRouteContractTests(unittest.TestCase):
         self.assertIn("WHERE empresa_id=%s AND orcamento_id=%s", routes)
         self.assertIn("window.print()", routes)
 
+    def test_cross_tenant_relationships_have_composite_foreign_keys(self):
+        migration = (ROOT / "migrations/20261206_005_integridade_multiempresa.sql").read_text(encoding="utf-8")
+        self.assertIn("FOREIGN KEY (empresa_id,cliente_id)", migration)
+        self.assertIn("FOREIGN KEY (empresa_id,usuario_id)", migration)
+        self.assertIn("FOREIGN KEY (empresa_id,pedido_id)", migration)
+        self.assertIn("FOREIGN KEY (empresa_id,fluxo_id)", migration)
+        self.assertIn("ON DELETE SET NULL (cliente_id)", migration)
+        self.assertIn("uq_usuarios_empresas_empresa_usuario", migration)
+
     def test_quote_money_parser_distinguishes_decimal_and_thousands_separators(self):
         routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
         self.assertIn("def _decimal_formulario(valor, padrao=\"0\"):", routes)
