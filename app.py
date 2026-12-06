@@ -982,6 +982,36 @@ def buscar_servicos_relevantes(empresa_id, texto_usuario):
     return encontrados
 
 
+
+def buscar_catalogo_comercial_empresa(empresa_id, texto_usuario):
+    """Consulta o catálogo comercial ativo da empresa, sem misturar dados entre tenants."""
+    texto = (texto_usuario or "").lower()
+    try:
+        with conexao_db() as conn:
+            linhas = conn.execute("""
+                SELECT nome,categoria,descricao,preco_base,duracao_minutos
+                  FROM servicos_empresa
+                 WHERE empresa_id=%s AND ativo=TRUE
+                 ORDER BY nome LIMIT 100
+            """, (empresa_id,)).fetchall()
+    except Exception as erro:
+        # Compatibilidade durante a implantação gradual da migração.
+        print("CATALOGO_COMERCIAL_INDISPONIVEL", repr(erro), flush=True)
+        return []
+    palavras = {p for p in re.findall(r"[a-zá-ú0-9]{3,}", texto) if p}
+    resultados = []
+    for nome,categoria,descricao,preco,duracao in linhas:
+        base = " ".join([nome or "",categoria or "",descricao or ""]).lower()
+        termos = {p for p in re.findall(r"[a-zá-ú0-9]{3,}", base) if p}
+        if not palavras or palavras.intersection(termos):
+            resultados.append({
+                "nome": nome, "categoria": categoria, "descricao": descricao,
+                "preco": float(preco) if preco is not None else None,
+                "duracao": duracao,
+            })
+    return resultados[:8]
+
+
 def gerar_mensagem_ia(empresa_id, client_name, service_desc, amount, due_date, pix_key):
     chave = pix_key or chave_pix(empresa_id)
     nome_pub = nome_publico(empresa_id)
@@ -2282,6 +2312,11 @@ def processar_lote_whatsapp(empresa_id, numero_cliente, lote):
         contexto_msg = " ".join([m for _, _, m, *_ in historico_anterior[-6:]])
         servicos_achados = buscar_servicos_relevantes(empresa_id, contexto_msg)
 
+    contexto_catalogo = msg_recebida
+    if historico_anterior:
+        contexto_catalogo += " " + " ".join([m for _, _, m, *_ in historico_anterior[-6:]])
+    catalogo_comercial = buscar_catalogo_comercial_empresa(empresa_id, contexto_catalogo)
+
     ja_tem, falta_avaliar = resumir_dados_ja_informados(historico_anterior, msg_recebida)
 
     if servicos_achados:
@@ -2299,6 +2334,15 @@ def processar_lote_whatsapp(empresa_id, numero_cliente, lote):
             "incluindo atendentes virtuais personalizados e automação de atendimento, cobranças e pagamentos "
             "pelo WhatsApp; além de solda, grades, hidráulica e reparos gerais."
         )
+
+    if catalogo_comercial:
+        linhas_catalogo = []
+        for item in catalogo_comercial:
+            preco_txt = f" | Preço-base cadastrado: R$ {item['preco']:.2f}" if item["preco"] is not None else ""
+            duracao_txt = f" | Duração estimada: {item['duracao']} minutos" if item["duracao"] else ""
+            descricao_txt = f" | {item['descricao']}" if item["descricao"] else ""
+            linhas_catalogo.append(f"- {item['nome']} ({item['categoria']}){preco_txt}{duracao_txt}{descricao_txt}")
+        base_conhecimento += "\\nCatálogo comercial ativo da empresa (valores de referência, sujeitos à confirmação):\\n" + "\\n".join(linhas_catalogo)
 
     if not eh_serate and not servicos_achados:
         base_conhecimento = "- Nenhum serviço cadastrado para esta empresa. Use apenas o que o cliente informar e diga que a equipe confirma os detalhes."
