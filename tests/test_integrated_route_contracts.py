@@ -21,6 +21,7 @@ class IntegratedRouteContractTests(unittest.TestCase):
             ("/aprovacoes-ia", "aprovacoes_ia_app"),
             ("/clientes/<int:cliente_id>/historico", "cliente_historico_app"),
             ("/pedidos", "pedidos_app"),
+            ("/orcamentos/<string:numero>", "orcamento_detalhe_app"),
             ("/consentimentos", "consentimentos_app"),
         ):
             self.assertIn(f'@app.route("{path}"', routes)
@@ -95,6 +96,14 @@ class IntegratedRouteContractTests(unittest.TestCase):
         self.assertIn("ON CONFLICT(empresa_id,phone,finalidade) DO UPDATE", routes)
         self.assertIn("permitido=EXCLUDED.permitido", routes)
         self.assertIn("Revogado / não autorizado", routes)
+
+
+    def test_quotes_have_tenant_scoped_line_items_and_print_view(self):
+        routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
+        self.assertIn("WHERE empresa_id=%s AND numero=%s", routes)
+        self.assertIn("INSERT INTO orcamento_itens(empresa_id,orcamento_id,servico_id,descricao,quantidade,valor_unitario,total)", routes)
+        self.assertIn("WHERE empresa_id=%s AND orcamento_id=%s", routes)
+        self.assertIn("window.print()", routes)
 
 if __name__ == "__main__":
     unittest.main()
