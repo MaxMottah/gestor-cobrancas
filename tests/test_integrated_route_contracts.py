@@ -18,10 +18,11 @@ class IntegratedRouteContractTests(unittest.TestCase):
             ("/caixa-equipe", "caixa_equipe_app"),
             ("/campanhas", "campanhas_app"),
             ("/agentes-ia", "agentes_ia_app"),
+            ("/aprovacoes-ia", "aprovacoes_ia_app"),
         ):
             self.assertIn(f'@app.route("{path}"', routes)
             self.assertIn(f'"{endpoint}"', routes)
-        for module in ("oportunidades", "projetos", "chamados", "conhecimento", "automacoes", "respostas", "equipe", "campanhas", "agentes"):
+        for module in ("oportunidades", "projetos", "chamados", "conhecimento", "automacoes", "respostas", "equipe", "campanhas", "agentes", "aprovacoes"):
             self.assertIn(f'"{module}":', templates)
 
     def test_mutations_are_company_scoped(self):
@@ -61,6 +62,14 @@ class IntegratedRouteContractTests(unittest.TestCase):
         routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
         self.assertIn("name=\\"csrf_token\\" value=\\"' + csrf", routes)
         self.assertIn("verificar_csrf", (ROOT / "app.py").read_text(encoding="utf-8"))
+
+
+    def test_ai_approval_is_company_scoped_and_audited_without_execution(self):
+        routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
+        self.assertIn("status='aguardando_aprovacao'", routes)
+        self.assertIn("WHERE id=%s AND empresa_id=%s AND status='aguardando_aprovacao'", routes)
+        self.assertIn('"ia_acao_"+novo', routes)
+        self.assertIn("Aprovar registra autorização; não executa a ação", routes)
 
 if __name__ == "__main__":
     unittest.main()
