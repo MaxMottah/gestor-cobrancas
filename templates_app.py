@@ -277,6 +277,18 @@ NEGOCIO_TEMPLATE = _pagina("Meu negócio", r"""
       <a class="atalho" href="{{ url_for(m.rota) }}"><b>{{ m.nome }}</b><small>{{ m.desc }}</small></a>
       {% endfor %}
     </div>
+    <div class="mut" style="margin:8px 2px -6px">Relacionamento e catálogo</div>
+    <div class="atalhos">
+      <a class="atalho" href="{{ url_for('clientes_app') }}"><b>Clientes</b><small>Cadastro e histórico da base de clientes.</small></a>
+      <a class="atalho" href="{{ url_for('servicos_empresa_app') }}"><b>Serviços</b><small>Catálogo, categorias e preços de referência.</small></a>
+    </div>
+    <div class="mut" style="margin:8px 2px -6px">Gestão da operação</div>
+    <div class="atalhos">
+      <a class="atalho" href="{{ url_for('orcamentos_app') }}"><b>Orçamentos</b><small>Monte propostas e acompanhe valores.</small></a>
+      <a class="atalho" href="{{ url_for('ordens_servico_app') }}"><b>Ordens de serviço</b><small>Organize serviços abertos e execução.</small></a>
+      <a class="atalho" href="{{ url_for('agenda_operacional_app') }}"><b>Agenda</b><small>Compromissos e visitas técnicas.</small></a>
+      <a class="atalho" href="{{ url_for('tarefas_app') }}"><b>Tarefas</b><small>Prazos, prioridades e andamento.</small></a>
+    </div>
     <div class="mut">Você pode usar qualquer módulo, mesmo fora do seu ramo. Eles são ligados um a um, começando pelos mais pedidos.</div>
 """)
 
