@@ -898,6 +898,46 @@ def registrar(app):
 
 
 
+    # -------------------- Campanhas com proteção de consentimento --------------------
+    @app.route("/campanhas", methods=["GET","POST"])
+    @_exigir_login
+    def campanhas_app(ctx,ns):
+        eid=ctx["empresa_id"]; aviso=None
+        if request.method=="POST":
+            if not _pode_escrever(ctx): return "Sem permissão.",403
+            nome=(request.form.get("nome") or "").strip()[:160]
+            modelo=(request.form.get("mensagem") or "").strip()[:3000]
+            if len(nome)<2 or len(modelo)<2: aviso="Informe nome e mensagem da campanha."
+            else:
+                try:
+                    with ns["conexao_db"]() as conn:
+                        campanha=conn.execute("""INSERT INTO campanhas(empresa_id,nome,canal,modelo,status,criada_por)
+                            VALUES(%s,%s,'whatsapp',%s,'rascunho',%s) RETURNING id""",
+                            (eid,nome,modelo,ctx["usuario_id"])).fetchone()
+                        cid=campanha[0]
+                        # Somente contatos com consentimento explícito de marketing ativo.
+                        conn.execute("""INSERT INTO campanha_destinatarios(empresa_id,campanha_id,phone)
+                            SELECT %s,%s,c.telefone
+                              FROM clientes c
+                              JOIN consentimentos_contato cc ON cc.empresa_id=c.empresa_id
+                               AND cc.phone=c.telefone AND cc.finalidade='marketing' AND cc.permitido=TRUE
+                             WHERE c.empresa_id=%s AND c.telefone IS NOT NULL AND length(c.telefone)>=10
+                            ON CONFLICT(empresa_id,campanha_id,phone) DO NOTHING""",(eid,cid,eid))
+                    return redirect(url_for("campanhas_app",salvo=1))
+                except Exception as erro: print("CAMPANHA_ERRO",repr(erro),flush=True); aviso="Não foi possível criar a campanha."
+        with ns["conexao_db"]() as conn:
+            linhas=conn.execute("""SELECT c.id,c.nome,c.status,c.criado_em,
+                (SELECT COUNT(*) FROM campanha_destinatarios d WHERE d.empresa_id=c.empresa_id AND d.campanha_id=c.id),
+                c.modelo FROM campanhas c WHERE c.empresa_id=%s ORDER BY c.criado_em DESC LIMIT 100""",(eid,)).fetchall()
+            elegiveis=conn.execute("""SELECT COUNT(*) FROM clientes c JOIN consentimentos_contato cc
+                ON cc.empresa_id=c.empresa_id AND cc.phone=c.telefone AND cc.finalidade='marketing' AND cc.permitido=TRUE
+                WHERE c.empresa_id=%s AND c.telefone IS NOT NULL""",(eid,)).fetchone()[0]
+        conteudo_html="""<section class="card"><h2>Nova campanha (rascunho)</h2><p class="muted">A lista inclui somente contatos com consentimento explícito para marketing. Criar uma campanha não envia mensagens.</p><form method="post"><label>Nome *<input name="nome" required maxlength="160"></label><p><label>Mensagem/modelo *</label><textarea name="mensagem" required maxlength="3000"></textarea></p><button>Criar rascunho e preparar destinatários</button></form><p class="muted">Contatos atualmente elegíveis: {{elegiveis}}</p></section>
+        <section class="card"><h2>Campanhas</h2>{% for c in linhas %}<div class="item"><div><b>{{c[1]}}</b><div class="muted">{{c[2]}} · {{c[3].strftime('%d/%m/%Y') if c[3] else ''}} · {{c[4]}} destinatários elegíveis</div><div class="muted">{{c[5][:120]}}</div></div></div>{% else %}<p class="muted">Nenhuma campanha criada.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Campanhas e consentimento",conteudo_html,linhas=linhas,elegiveis=elegiveis,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+
+
 _gancho_instalado = False
 
 
