@@ -365,7 +365,7 @@ def registrar(app):
             nome = (request.form.get("nome") or "").strip()
             categoria = (request.form.get("categoria") or "Geral").strip()[:80] or "Geral"
             descricao = (request.form.get("descricao") or "").strip() or None
-            preco_txt = (request.form.get("preco_base") or "").strip().replace(".", "").replace(",", ".")
+            preco_txt = (request.form.get("preco_base") or "").strip(); preco_txt = preco_txt.replace(".", "").replace(",", ".") if "," in preco_txt else preco_txt
             duracao_txt = (request.form.get("duracao_minutos") or "").strip()
             try:
                 preco = float(preco_txt) if preco_txt else None
