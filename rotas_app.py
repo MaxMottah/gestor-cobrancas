@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Rotas das telas novas do aplicativo + parte de "aplicativo instalável" (PWA).
+"""Rotas da plataforma SERATE e recursos PWA.
 
-COMO ENTRA NO SISTEMA: o templates_html.py chama instalar_gancho(). Assim, quando o app.py cria o
-Flask, estas rotas são registradas sozinhas, sem precisar mexer no app.py.
-Tudo aqui é SOMENTE LEITURA e sempre filtra pela empresa da sessão (empresa_id)."""
+O templates_html.py registra este módulo ao criar o Flask. As rotas operacionais
+validam a sessão, papel do usuário, CSRF e escopo da empresa antes de gravar dados."""
 import base64
 import json
 import os
@@ -195,7 +194,8 @@ def registrar(app):
     @app.route("/negocio/produtos")
     @_exigir_login
     def produtos_app(ctx, ns):
-        return render_template_string(T.PRODUTOS_TEMPLATE)
+        # O catálogo legado de demonstração foi substituído pelo módulo ligado ao banco.
+        return redirect(url_for("produtos_catalogo_app"))
 
     @app.route("/negocio/agenda")
     @_exigir_login
