@@ -779,20 +779,55 @@ def registrar(app):
         if request.method=="POST":
             if not _pode_escrever(ctx): return "Sem permissão.",403
             nome=(request.form.get("nome") or "").strip()[:160]; descricao=(request.form.get("descricao") or "").strip()[:1000]
-            gatilho=request.form.get("gatilho") if request.form.get("gatilho") in ("nova_mensagem","novo_cliente","pagamento_aprovado","orcamento_aprovado","manual") else "manual"
-            if len(nome)<2: aviso="Informe um nome válido."
+            gatilho="manual"
+            tarefa=(request.form.get("tarefa") or "").strip()[:180]
+            prioridade=request.form.get("prioridade") if request.form.get("prioridade") in ("baixa","normal","alta") else "normal"
+            if len(nome)<2 or len(tarefa)<2: aviso="Informe nome do fluxo e título da tarefa que será criada."
             else:
                 try:
+                    definicao={"versao":1,"passos":[{"acao":"criar_tarefa","titulo":tarefa,"prioridade":prioridade}]}
                     with ns["conexao_db"]() as conn:
                         conn.execute("INSERT INTO fluxos_automacao(empresa_id,nome,descricao,gatilho,definicao) VALUES(%s,%s,%s,%s,%s::jsonb)",
-                            (eid,nome,descricao,gatilho,json.dumps({"versao":1,"passos":[]},ensure_ascii=False)))
+                            (eid,nome,descricao,gatilho,json.dumps(definicao,ensure_ascii=False)))
                     return redirect(url_for("automacoes_app",salvo=1))
                 except Exception as erro: print("AUTOMACAO_ERRO",repr(erro),flush=True); aviso="Não foi possível criar o fluxo."
         with ns["conexao_db"]() as conn:
             linhas=conn.execute("SELECT id,nome,descricao,gatilho,ativo,versao FROM fluxos_automacao WHERE empresa_id=%s ORDER BY criado_em DESC LIMIT 100",(eid,)).fetchall()
-        conteudo="""<section class="card"><h2>Criar fluxo</h2><form method="post"><div class="grid"><label>Nome *<input name="nome" required></label><label>Gatilho<select name="gatilho"><option value="manual">Manual</option><option value="nova_mensagem">Nova mensagem</option><option value="novo_cliente">Novo cliente</option><option value="pagamento_aprovado">Pagamento aprovado</option><option value="orcamento_aprovado">Orçamento aprovado</option></select></label></div><p><label>Descrição<textarea name="descricao"></textarea></label></p><button>Criar automação</button></form></section>
-        <section class="card"><h2>Fluxos</h2>{% for f in linhas %}<div class="item"><div><b>{{f[1]}}</b><div class="muted">{{f[3]}} · v{{f[5]}} · {{f[2] or ''}}</div></div><form method="post" action="{{url_for('automacao_status_app',fluxo_id=f[0])}}"><input type="hidden" name="ativo" value="{{'0' if f[4] else '1'}}"><button style="width:auto">{{'Pausar' if f[4] else 'Ativar'}}</button></form></div>{% else %}<p class="muted">Nenhum fluxo cadastrado. A ativação ainda não executa ações; o editor e executor precisam ser ligados.</p>{% endfor %}</section>"""
+        conteudo="""<section class="card"><h2>Nova automação manual</h2><p class="muted">Nesta primeira etapa o fluxo cria uma tarefa interna. Ele só roda quando alguém clicar em Executar; não dispara sozinho por mensagens ou pagamentos.</p><form method="post"><div class="grid"><label>Nome *<input name="nome" required maxlength="160"></label><label>Tarefa a criar *<input name="tarefa" required maxlength="180"></label><label>Prioridade<select name="prioridade"><option value="normal">Normal</option><option value="baixa">Baixa</option><option value="alta">Alta</option></select></label></div><p><label>Descrição<textarea name="descricao" maxlength="1000"></textarea></label></p><button>Salvar fluxo</button></form></section>
+        <section class="card"><h2>Fluxos</h2>{% for f in linhas %}<div class="item"><div><b>{{f[1]}}</b><div class="muted">{{f[3]}} · v{{f[5]}} · {{f[2] or ''}}</div></div><div><form method="post" action="{{url_for('automacao_executar_app',fluxo_id=f[0])}}"><button style="width:auto">Executar agora</button></form><form method="post" action="{{url_for('automacao_status_app',fluxo_id=f[0])}}"><input type="hidden" name="ativo" value="0"><button style="width:auto">Manter pausado</button></form></div></div>{% else %}<p class="muted">Nenhum fluxo cadastrado.</p>{% endfor %}</section>"""
         return _pagina_operacao("Automações",conteudo,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+    @app.route("/automacoes/<int:fluxo_id>/executar",methods=["POST"])
+    @_exigir_login
+    def automacao_executar_app(ctx,ns,fluxo_id):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        eid=ctx["empresa_id"]
+        try:
+            with ns["conexao_db"]() as conn:
+                fluxo=conn.execute("SELECT definicao FROM fluxos_automacao WHERE id=%s AND empresa_id=%s",(fluxo_id,eid)).fetchone()
+                if not fluxo: return "Fluxo não encontrado.",404
+                definicao=fluxo[0] if isinstance(fluxo[0],dict) else json.loads(fluxo[0] or "{}")
+                passos=definicao.get("passos") if isinstance(definicao,dict) else None
+                if not isinstance(passos,list) or len(passos)!=1: return "Definição de fluxo inválida.",400
+                passo=passos[0]
+                if not isinstance(passo,dict) or passo.get("acao")!="criar_tarefa": return "Ação ainda não suportada.",400
+                titulo=(passo.get("titulo") or "").strip()[:180]
+                prioridade=passo.get("prioridade") if passo.get("prioridade") in ("baixa","normal","alta") else "normal"
+                if len(titulo)<2: return "Título da tarefa inválido.",400
+                conn.execute("INSERT INTO tarefas(empresa_id,titulo,descricao,prioridade) VALUES(%s,%s,%s,%s)",
+                    (eid,titulo,"Criada pelo fluxo de automação #"+str(fluxo_id),prioridade))
+                conn.execute("""INSERT INTO execucoes_automacao(empresa_id,fluxo_id,status,contexto,finalizada_em)
+                    VALUES(%s,%s,'concluida',%s::jsonb,now())""",
+                    (eid,fluxo_id,json.dumps({"acao":"criar_tarefa","titulo":titulo},ensure_ascii=False)))
+            return redirect(url_for("automacoes_app",executado=1))
+        except Exception as erro:
+            print("AUTOMACAO_EXECUCAO_ERRO",repr(erro),flush=True)
+            try:
+                with ns["conexao_db"]() as conn:
+                    conn.execute("""INSERT INTO execucoes_automacao(empresa_id,fluxo_id,status,erro,finalizada_em)
+                        VALUES(%s,%s,'falhou',%s,now())""",(eid,fluxo_id,str(erro)[:1000]))
+            except Exception: pass
+            return "Falha ao executar o fluxo. Consulte os registros de execução.",500
 
     @app.route("/automacoes/<int:fluxo_id>/status",methods=["POST"])
     @_exigir_login
