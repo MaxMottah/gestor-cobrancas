@@ -20,10 +20,11 @@ class IntegratedRouteContractTests(unittest.TestCase):
             ("/agentes-ia", "agentes_ia_app"),
             ("/aprovacoes-ia", "aprovacoes_ia_app"),
             ("/clientes/<int:cliente_id>/historico", "cliente_historico_app"),
+            ("/pedidos", "pedidos_app"),
         ):
             self.assertIn(f'@app.route("{path}"', routes)
             self.assertIn(f'"{endpoint}"', routes)
-        for module in ("oportunidades", "projetos", "chamados", "conhecimento", "automacoes", "respostas", "equipe", "campanhas", "agentes", "aprovacoes"):
+        for module in ("oportunidades", "projetos", "chamados", "conhecimento", "automacoes", "respostas", "equipe", "campanhas", "agentes", "aprovacoes", "pedidos"):
             self.assertIn(f'"{module}":', templates)
 
     def test_mutations_are_company_scoped(self):
@@ -79,6 +80,13 @@ class IntegratedRouteContractTests(unittest.TestCase):
         self.assertIn("WHERE a.empresa_id=%s AND a.cliente_id=%s", routes)
         self.assertIn("WHERE empresa_id=%s AND cliente_id=%s", routes)
         self.assertIn("cliente_historico_app", routes)
+
+
+    def test_orders_use_company_catalog_and_tenant_scoped_status(self):
+        routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
+        self.assertIn("FROM produtos_catalogo WHERE id=%s AND empresa_id=%s AND ativo=TRUE", routes)
+        self.assertIn("INSERT INTO itens_pedido(empresa_id,pedido_id,produto_id,descricao,quantidade,valor_unitario,total)", routes)
+        self.assertIn("UPDATE pedidos SET status=%s WHERE id=%s AND empresa_id=%s", routes)
 
 if __name__ == "__main__":
     unittest.main()
