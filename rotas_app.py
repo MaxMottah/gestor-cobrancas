@@ -355,6 +355,87 @@ def registrar(app):
         """, clientes=linhas, total=total, termo=termo, aviso=aviso, csrf=csrf)
 
 
+    # ----------------------------------- Catálogo de serviços -----------------------------------
+    @app.route("/servicos", methods=["GET", "POST"])
+    @_exigir_login
+    def servicos_empresa_app(ctx, ns):
+        eid = ctx["empresa_id"]
+        aviso = None
+        if request.method == "POST":
+            if ctx.get("papel") not in ("dono", "admin") and not ctx.get("superadmin"):
+                return "Somente dono ou administrador pode alterar o catálogo.", 403
+            nome = (request.form.get("nome") or "").strip()
+            categoria = (request.form.get("categoria") or "Geral").strip()[:80] or "Geral"
+            descricao = (request.form.get("descricao") or "").strip() or None
+            preco_txt = (request.form.get("preco_base") or "").strip().replace(".", "").replace(",", ".")
+            duracao_txt = (request.form.get("duracao_minutos") or "").strip()
+            try:
+                preco = float(preco_txt) if preco_txt else None
+                duracao = int(duracao_txt) if duracao_txt else None
+                if len(nome) < 2 or len(nome) > 160 or (preco is not None and preco < 0) or (duracao is not None and duracao <= 0):
+                    raise ValueError()
+                with ns["conexao_db"]() as conn:
+                    conn.execute("""
+                        INSERT INTO servicos_empresa (empresa_id,nome,categoria,descricao,preco_base,duracao_minutos)
+                        VALUES (%s,%s,%s,%s,%s,%s)
+                        ON CONFLICT (empresa_id, (lower(nome))) DO UPDATE SET
+                            categoria=EXCLUDED.categoria, descricao=EXCLUDED.descricao,
+                            preco_base=EXCLUDED.preco_base, duracao_minutos=EXCLUDED.duracao_minutos,
+                            ativo=TRUE, atualizado_em=CURRENT_TIMESTAMP
+                    """, (eid,nome,categoria,descricao,preco,duracao))
+                return redirect(url_for("servicos_empresa_app", salvo=1))
+            except ValueError:
+                aviso = "Confira o nome, o preço e a duração informados."
+            except Exception as erro:
+                print("CRM_SERVICO_ERRO", repr(erro), flush=True)
+                aviso = "Não foi possível salvar. Verifique se a migração de serviços foi aplicada."
+        termo = (request.args.get("q") or "").strip()[:100]
+        with ns["conexao_db"]() as conn:
+            if termo:
+                busca = "%" + termo.replace("%", "\\%").replace("_", "\\_") + "%"
+                itens = conn.execute("""
+                    SELECT id,nome,categoria,descricao,preco_base,duracao_minutos,ativo
+                    FROM servicos_empresa WHERE empresa_id=%s AND (nome ILIKE %s OR categoria ILIKE %s)
+                    ORDER BY ativo DESC,nome LIMIT 150
+                """,(eid,busca,busca)).fetchall()
+            else:
+                itens = conn.execute("""
+                    SELECT id,nome,categoria,descricao,preco_base,duracao_minutos,ativo
+                    FROM servicos_empresa WHERE empresa_id=%s
+                    ORDER BY ativo DESC,nome LIMIT 150
+                """,(eid,)).fetchall()
+        csrf = ""
+        try:
+            from flask_wtf.csrf import generate_csrf
+            csrf = generate_csrf()
+        except Exception:
+            pass
+        return render_template_string("""
+        <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Serviços · SERATE</title><style>
+        *{box-sizing:border-box}body{margin:0;background:Canvas;color:CanvasText;font:15px system-ui,sans-serif}
+        main{max-width:1050px;margin:auto;padding:20px}a{color:inherit}.muted{opacity:.7}
+        .card{border:1px solid #8885;border-radius:14px;padding:16px;margin:14px 0}
+        .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+        input,textarea,button{width:100%;padding:11px;border:1px solid #8888;border-radius:9px;background:Canvas;color:CanvasText;font:inherit}
+        textarea{min-height:75px}button{background:#0f6e56;color:white;border:0;font-weight:650;cursor:pointer}
+        .search{display:flex;gap:8px}.search input{flex:1}.item{padding:13px 0;border-top:1px solid #8884;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+        .notice{background:#0f6e5620;padding:10px;border-radius:9px}
+        </style></head><body><main><a href="/">← Início</a><h1>Serviços e catálogo</h1>
+        {% if request.args.get('salvo') %}<p class="notice">Serviço salvo.</p>{% endif %}{% if aviso %}<p class="notice">{{aviso}}</p>{% endif %}
+        <section class="card"><h2>Novo serviço</h2><form method="post"><input type="hidden" name="csrf_token" value="{{csrf}}">
+        <div class="grid"><label>Nome *<input name="nome" required maxlength="160"></label>
+        <label>Categoria<input name="categoria" maxlength="80" placeholder="Elétrica, climatização..."></label>
+        <label>Preço base (R$)<input name="preco_base" inputmode="decimal" placeholder="Ex.: 250,00"></label>
+        <label>Duração (minutos)<input name="duracao_minutos" type="number" min="1"></label></div>
+        <p><label>Descrição<textarea name="descricao" maxlength="2000"></textarea></label></p><button>Salvar serviço</button></form></section>
+        <section class="card"><h2>Catálogo</h2><form class="search"><input name="q" value="{{termo}}" placeholder="Buscar serviço ou categoria"><button style="width:auto">Buscar</button></form>
+        {% for s in servicos %}<div class="item"><div><strong>{{s[1]}}</strong><div class="muted">{{s[2]}}{% if s[3] %} · {{s[3]}}{% endif %}</div></div>
+        <div><strong>{{('R$ %.2f'|format(s[4])).replace('.',',') if s[4] is not none else 'Preço sob consulta'}}</strong><div class="muted">{{s[5] ~ ' min' if s[5] else 'Duração variável'}} · {{'Ativo' if s[6] else 'Inativo'}}</div></div></div>
+        {% else %}<p class="muted">Nenhum serviço cadastrado.</p>{% endfor %}</section></main></body></html>
+        """,servicos=itens,termo=termo,aviso=aviso,csrf=csrf)
+
+
 _gancho_instalado = False
 
 
