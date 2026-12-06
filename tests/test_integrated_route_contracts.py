@@ -111,7 +111,7 @@ class IntegratedRouteContractTests(unittest.TestCase):
         self.assertIn('texto = texto.replace(".", "").replace(",", ".")', routes)
         self.assertIn('if len(direita) == 3 and esquerda.isdigit() and direita.isdigit():', routes)
         self.assertIn("novo_subtotal < desconto_atual", routes)
-        self.assertNotIn('valor=float((request.form.get("valor_unitario") or "0").replace(".","").replace(",",".") )', routes)
+        self.assertNotIn('valor=float((request.form.get("valor_unitario") or "0").replace(".","").replace(",","."))', routes)
 
 if __name__ == "__main__":
     unittest.main()
