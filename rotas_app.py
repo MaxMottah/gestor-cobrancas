@@ -341,7 +341,7 @@ def registrar(app):
         <button type="submit">Salvar cliente</button></form></section>
         <section class="card"><h2>Base de clientes</h2><form class="search" method="get">
         <input name="q" value="{{termo}}" placeholder="Buscar por nome, telefone ou e-mail"><button style="width:auto">Buscar</button></form>
-        {% for c in clientes %}<div class="row"><div><strong>{{c[1]}}</strong><div class="muted">{{c[2] or 'Sem telefone'}} · {{c[3] or 'Sem e-mail'}}</div>
+        {% for c in clientes %}<div class="row"><div><strong><a href="{{url_for('cliente_historico_app',cliente_id=c[0])}}">{{c[1]}}</a></strong><div class="muted">{{c[2] or 'Sem telefone'}} · {{c[3] or 'Sem e-mail'}}</div>
         {% if c[4] %}<div class="muted">{{c[4]}}</div>{% endif %}</div><small class="muted">{{c[5].strftime('%d/%m/%Y') if c[5] else ''}}</small></div>
         {% else %}<p class="muted">Nenhum cliente encontrado. Cadastre o primeiro acima.</p>{% endfor %}
         </section></main></body></html>
