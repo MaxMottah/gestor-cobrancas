@@ -477,6 +477,7 @@ def registrar(app):
                 with ns["conexao_db"]() as conn:
                     if cliente_id and not conn.execute("SELECT 1 FROM clientes WHERE id=%s AND empresa_id=%s",(cliente_id,eid)).fetchone():
                         raise ValueError()
+                    conn.execute("SELECT pg_advisory_xact_lock(%s)",(int(eid),))
                     prox=conn.execute("SELECT COALESCE(MAX(id),0)+1 FROM orcamentos WHERE empresa_id=%s",(eid,)).fetchone()[0]
                     numero=f"ORC-{prox:06d}"
                     conn.execute("""INSERT INTO orcamentos(empresa_id,cliente_id,numero,titulo,descricao,subtotal,total)
@@ -494,8 +495,18 @@ def registrar(app):
         <label>Título *<input name="titulo" required maxlength="180"></label><label>Cliente<select name="cliente_id"><option value="">Sem cliente vinculado</option>{% for c in clientes %}<option value="{{c[0]}}">{{c[1]}}</option>{% endfor %}</select></label>
         <label>Valor total (R$)<input name="total" inputmode="decimal" placeholder="0,00" required></label></div>
         <p><label>Descrição<textarea name="descricao" maxlength="3000"></textarea></label></p><button>Salvar orçamento</button></form></section>
-        <section class="card"><h2>Orçamentos recentes</h2>{% for o in linhas %}<div class="item"><div><b>{{o[0]}} · {{o[1]}}</b><div class="muted">{{o[5] or 'Sem cliente'}} · {{o[4].strftime('%d/%m/%Y') if o[4] else ''}}</div></div><div><b>R$ {{'%.2f'|format(o[2])|replace('.',',')}}</b><div class="muted">{{o[3]}}</div></div></div>{% else %}<p class="muted">Nenhum orçamento cadastrado.</p>{% endfor %}</section>"""
+        <section class="card"><h2>Orçamentos recentes</h2>{% for o in linhas %}<div class="item"><div><b>{{o[0]}} · {{o[1]}}</b><div class="muted">{{o[5] or 'Sem cliente'}} · {{o[4].strftime('%d/%m/%Y') if o[4] else ''}}</div></div><div><b>R$ {{'%.2f'|format(o[2])|replace('.',',')}}</b><form method="post" action="{{url_for('orcamento_status_app',numero=o[0])}}"><select name="status" onchange="this.form.submit()"><option value="rascunho" {{'selected' if o[3]=='rascunho'}}>Rascunho</option><option value="enviado" {{'selected' if o[3]=='enviado'}}>Enviado</option><option value="aprovado" {{'selected' if o[3]=='aprovado'}}>Aprovado</option><option value="recusado" {{'selected' if o[3]=='recusado'}}>Recusado</option><option value="cancelado" {{'selected' if o[3]=='cancelado'}}>Cancelado</option></select></form></div></div>{% else %}<p class="muted">Nenhum orçamento cadastrado.</p>{% endfor %}</section>"""
         return _pagina_operacao("Orçamentos",conteudo,clientes=clientes,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+    @app.route("/orcamentos/<string:numero>/status",methods=["POST"])
+    @_exigir_login
+    def orcamento_status_app(numero,ctx,ns):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        status=request.form.get("status")
+        if status not in ("rascunho","enviado","aprovado","recusado","cancelado"): return "Status inválido.",400
+        with ns["conexao_db"]() as conn:
+            conn.execute("UPDATE orcamentos SET status=%s,atualizado_em=CURRENT_TIMESTAMP WHERE numero=%s AND empresa_id=%s",(status,numero,ctx["empresa_id"]))
+        return redirect(url_for("orcamentos_app"))
 
     @app.route("/ordens-servico", methods=["GET","POST"])
     @_exigir_login
@@ -510,6 +521,7 @@ def registrar(app):
                 if len(titulo)<2 or prioridade not in ("baixa","normal","alta","urgente"): raise ValueError()
                 with ns["conexao_db"]() as conn:
                     if cliente_id and not conn.execute("SELECT 1 FROM clientes WHERE id=%s AND empresa_id=%s",(cliente_id,eid)).fetchone(): raise ValueError()
+                    conn.execute("SELECT pg_advisory_xact_lock(%s)",(int(eid),))
                     prox=conn.execute("SELECT COALESCE(MAX(id),0)+1 FROM ordens_servico WHERE empresa_id=%s",(eid,)).fetchone()[0]
                     conn.execute("""INSERT INTO ordens_servico(empresa_id,cliente_id,numero,titulo,descricao,prioridade)
                                     VALUES(%s,%s,%s,%s,%s,%s)""",(eid,cliente_id,f"OS-{prox:06d}",titulo,descricao,prioridade))
