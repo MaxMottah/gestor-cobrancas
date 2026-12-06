@@ -998,6 +998,35 @@ def registrar(app):
 
 
 
+    # -------------------------- Governança: fila de aprovações da IA --------------------------
+    @app.route("/aprovacoes-ia")
+    @_exigir_login
+    def aprovacoes_ia_app(ctx,ns):
+        with ns["conexao_db"]() as conn:
+            linhas=conn.execute("""SELECT x.id,x.acao,x.phone,x.argumentos,x.status,x.criado_em,a.nome
+                FROM execucoes_ia x LEFT JOIN agentes_ia a ON a.id=x.agente_id AND a.empresa_id=x.empresa_id
+                WHERE x.empresa_id=%s ORDER BY x.criado_em DESC LIMIT 150""",(ctx["empresa_id"],)).fetchall()
+        conteudo_html="""<section class="card"><h2>Revisão humana</h2><p class="muted">Aprovar registra autorização; não executa a ação. A execução real depende do executor seguro de ferramentas, ainda em desenvolvimento.</p>{% for x in linhas %}<div class="item"><div><b>#{{x[0]}} · {{x[1]}}</b><div class="muted">{{x[6] or 'Agente removido'}} · {{x[2] or 'Sem telefone'}} · {{x[5].strftime('%d/%m/%Y %H:%M') if x[5] else ''}}</div><pre style="white-space:pre-wrap;max-width:100%;overflow-wrap:anywhere">{{x[3]}}</pre><span class="muted">Status: {{x[4]}}</span></div>{% if x[4]=='aguardando_aprovacao' %}<div><form method="post" action="{{url_for('decidir_aprovacao_ia_app',execucao_id=x[0])}}"><input type="hidden" name="decisao" value="aprovar"><button style="width:auto">Aprovar</button></form><form method="post" action="{{url_for('decidir_aprovacao_ia_app',execucao_id=x[0])}}"><input type="hidden" name="decisao" value="rejeitar"><button style="width:auto">Rejeitar</button></form></div>{% endif %}</div>{% else %}<p class="muted">Nenhuma solicitação de ação registrada.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Aprovações da IA",conteudo_html,linhas=linhas)
+
+    @app.route("/aprovacoes-ia/<int:execucao_id>",methods=["POST"])
+    @_exigir_login
+    def decidir_aprovacao_ia_app(ctx,ns,execucao_id):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        decisao=request.form.get("decisao")
+        if decisao not in ("aprovar","rejeitar"): return "Decisão inválida.",400
+        novo="aprovada" if decisao=="aprovar" else "rejeitada"
+        with ns["conexao_db"]() as conn:
+            cur=conn.execute("""UPDATE execucoes_ia SET status=%s,aprovado_por=%s
+                WHERE id=%s AND empresa_id=%s AND status='aguardando_aprovacao'""",
+                (novo,ctx["usuario_id"],execucao_id,ctx["empresa_id"]))
+            if cur.rowcount:
+                conn.execute("INSERT INTO auditoria(empresa_id,usuario_id,acao,detalhe) VALUES(%s,%s,%s,%s::jsonb)",
+                    (ctx["empresa_id"],ctx["usuario_id"],"ia_acao_"+novo,json.dumps({"execucao_id":execucao_id},ensure_ascii=False)))
+        return redirect(url_for("aprovacoes_ia_app"))
+
+
+
 _gancho_instalado = False
 
 
