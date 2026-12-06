@@ -312,12 +312,7 @@ def registrar(app):
                      ORDER BY criado_em DESC LIMIT 100
                 """, (eid,)).fetchall()
             total = conn.execute("SELECT COUNT(*) FROM clientes WHERE empresa_id = %s", (eid,)).fetchone()[0]
-        csrf = ""
-        try:
-            from flask_wtf.csrf import generate_csrf
-            csrf = generate_csrf()
-        except Exception:
-            pass
+        csrf = ns["csrf_token"]()
         return render_template_string("""
         <!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -402,12 +397,7 @@ def registrar(app):
                     FROM servicos_empresa WHERE empresa_id=%s
                     ORDER BY ativo DESC,nome LIMIT 150
                 """,(eid,)).fetchall()
-        csrf = ""
-        try:
-            from flask_wtf.csrf import generate_csrf
-            csrf = generate_csrf()
-        except Exception:
-            pass
+        csrf = ns["csrf_token"]()
         return render_template_string("""
         <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>Serviços · SERATE</title><style>
@@ -451,6 +441,15 @@ def registrar(app):
     {{conteudo|safe}}</main></body></html>
     """
     def _pagina_operacao(titulo, conteudo, **dados):
+        # Todas as ações POST desta área usam o mesmo token de sessão validado
+        # pelo before_request verificar_csrf() do app principal.
+        csrf = _ns_atual()["csrf_token"]()
+        conteudo = re.sub(
+            r'(<form\\b(?=[^>]*\\bmethod=["\\']post["\\'])[^>]*>)',
+            lambda m: m.group(1) + '<input type="hidden" name="csrf_token" value="' + csrf + '">',
+            conteudo,
+            flags=re.IGNORECASE,
+        )
         conteudo_renderizado = render_template_string(conteudo, **dados)
         return render_template_string(_BASE_OPERACAO,titulo=titulo,conteudo=conteudo_renderizado,**dados)
 
