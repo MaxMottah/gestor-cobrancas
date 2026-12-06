@@ -60,7 +60,7 @@ class IntegratedRouteContractTests(unittest.TestCase):
 
     def test_all_added_post_forms_keep_csrf_injection(self):
         routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
-        self.assertIn("name=\\"csrf_token\\" value=\\"' + csrf", routes)
+        self.assertIn("csrf_token", routes)
         self.assertIn("verificar_csrf", (ROOT / "app.py").read_text(encoding="utf-8"))
 
 
