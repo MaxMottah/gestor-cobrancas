@@ -606,6 +606,200 @@ def registrar(app):
 
 
 
+    # ---------------- Plataforma integrada: CRM comercial, suporte, projetos e IA ----------------
+    @app.route("/oportunidades", methods=["GET","POST"])
+    @_exigir_login
+    def oportunidades_app(ctx, ns):
+        eid=ctx["empresa_id"]; aviso=None
+        if request.method=="POST":
+            if not _pode_escrever(ctx): return "Sem permissão.",403
+            titulo=(request.form.get("titulo") or "").strip()[:180]
+            try:
+                valor=float((request.form.get("valor") or "0").replace(".","").replace(",","."))
+                cliente=int(request.form.get("cliente_id") or 0) or None
+                if len(titulo)<2 or valor<0: raise ValueError()
+                with ns["conexao_db"]() as conn:
+                    if cliente and not conn.execute("SELECT 1 FROM clientes WHERE id=%s AND empresa_id=%s",(cliente,eid)).fetchone(): raise ValueError()
+                    conn.execute("INSERT INTO oportunidades(empresa_id,cliente_id,titulo,valor,origem) VALUES(%s,%s,%s,%s,%s)",
+                        (eid,cliente,titulo,valor,(request.form.get("origem") or "manual")[:80]))
+                return redirect(url_for("oportunidades_app",salvo=1))
+            except ValueError: aviso="Confira o título, cliente e valor."
+            except Exception as erro: print("OPORTUNIDADE_ERRO",repr(erro),flush=True); aviso="Não foi possível salvar. Verifique a migração da plataforma."
+        with ns["conexao_db"]() as conn:
+            clientes=conn.execute("SELECT id,nome FROM clientes WHERE empresa_id=%s ORDER BY nome LIMIT 300",(eid,)).fetchall()
+            linhas=conn.execute("""SELECT o.id,o.titulo,o.valor,o.status,o.criado_em,c.nome FROM oportunidades o
+                LEFT JOIN clientes c ON c.id=o.cliente_id AND c.empresa_id=o.empresa_id
+                WHERE o.empresa_id=%s ORDER BY o.atualizado_em DESC LIMIT 150""",(eid,)).fetchall()
+        conteudo="""<section class="card"><h2>Nova oportunidade</h2><form method="post"><div class="grid">
+        <label>Negócio *<input name="titulo" required maxlength="180"></label><label>Cliente<select name="cliente_id"><option value="">Sem vínculo</option>{% for c in clientes %}<option value="{{c[0]}}">{{c[1]}}</option>{% endfor %}</select></label>
+        <label>Valor previsto (R$)<input name="valor" inputmode="decimal" value="0,00"></label><label>Origem<input name="origem" maxlength="80" placeholder="WhatsApp, indicação..."></label></div><button>Criar oportunidade</button></form></section>
+        <section class="card"><h2>Pipeline comercial</h2>{% for o in linhas %}<div class="item"><div><b>#{{o[0]}} · {{o[1]}}</b><div class="muted">{{o[5] or 'Sem cliente'}} · {{o[4].strftime('%d/%m/%Y') if o[4] else ''}}</div></div><div><b>R$ {{'%.2f'|format(o[2])|replace('.',',')}}</b><form method="post" action="{{url_for('oportunidade_status_app',oportunidade_id=o[0])}}"><select name="status" onchange="this.form.submit()">{% for s,n in [('aberta','Aberta'),('ganha','Ganha'),('perdida','Perdida'),('arquivada','Arquivada')] %}<option value="{{s}}" {{'selected' if o[3]==s}}>{{n}}</option>{% endfor %}</select></form></div></div>{% else %}<p class="muted">Nenhuma oportunidade cadastrada.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Oportunidades",conteudo,clientes=clientes,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+    @app.route("/oportunidades/<int:oportunidade_id>/status",methods=["POST"])
+    @_exigir_login
+    def oportunidade_status_app(ctx,ns,oportunidade_id):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        status=request.form.get("status")
+        if status not in ("aberta","ganha","perdida","arquivada"): return "Status inválido.",400
+        with ns["conexao_db"]() as conn:
+            conn.execute("UPDATE oportunidades SET status=%s,atualizado_em=now() WHERE id=%s AND empresa_id=%s",(status,oportunidade_id,ctx["empresa_id"]))
+        return redirect(url_for("oportunidades_app"))
+
+    @app.route("/projetos",methods=["GET","POST"])
+    @_exigir_login
+    def projetos_app(ctx,ns):
+        eid=ctx["empresa_id"]; aviso=None
+        if request.method=="POST":
+            if not _pode_escrever(ctx): return "Sem permissão.",403
+            nome=(request.form.get("nome") or "").strip()[:180]
+            try:
+                cliente=int(request.form.get("cliente_id") or 0) or None
+                if len(nome)<2: raise ValueError()
+                with ns["conexao_db"]() as conn:
+                    if cliente and not conn.execute("SELECT 1 FROM clientes WHERE id=%s AND empresa_id=%s",(cliente,eid)).fetchone(): raise ValueError()
+                    conn.execute("INSERT INTO projetos(empresa_id,cliente_id,nome,descricao) VALUES(%s,%s,%s,%s)",
+                        (eid,cliente,nome,(request.form.get("descricao") or "").strip()[:3000] or None))
+                return redirect(url_for("projetos_app",salvo=1))
+            except ValueError: aviso="Informe um nome e um cliente válido."
+            except Exception as erro: print("PROJETO_ERRO",repr(erro),flush=True); aviso="Não foi possível salvar."
+        with ns["conexao_db"]() as conn:
+            clientes=conn.execute("SELECT id,nome FROM clientes WHERE empresa_id=%s ORDER BY nome LIMIT 300",(eid,)).fetchall()
+            linhas=conn.execute("""SELECT p.id,p.nome,p.status,p.inicio,p.fim_previsto,c.nome FROM projetos p
+                LEFT JOIN clientes c ON c.id=p.cliente_id AND c.empresa_id=p.empresa_id
+                WHERE p.empresa_id=%s ORDER BY p.criado_em DESC LIMIT 100""",(eid,)).fetchall()
+        conteudo="""<section class="card"><h2>Novo projeto</h2><form method="post"><div class="grid"><label>Nome *<input name="nome" required></label><label>Cliente<select name="cliente_id"><option value="">Sem vínculo</option>{% for c in clientes %}<option value="{{c[0]}}">{{c[1]}}</option>{% endfor %}</select></label></div><p><label>Descrição<textarea name="descricao"></textarea></label></p><button>Criar projeto</button></form></section>
+        <section class="card"><h2>Projetos</h2>{% for p in linhas %}<div class="item"><div><b>{{p[1]}}</b><div class="muted">{{p[5] or 'Sem cliente'}} · {{p[3] or 'Sem início'}} · previsão {{p[4] or '—'}}</div></div><form method="post" action="{{url_for('projeto_status_app',projeto_id=p[0])}}"><select name="status" onchange="this.form.submit()">{% for s,n in [('planejamento','Planejamento'),('em_andamento','Em andamento'),('pausado','Pausado'),('concluido','Concluído'),('cancelado','Cancelado')] %}<option value="{{s}}" {{'selected' if p[2]==s}}>{{n}}</option>{% endfor %}</select></form></div>{% else %}<p class="muted">Nenhum projeto cadastrado.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Projetos",conteudo,clientes=clientes,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+    @app.route("/projetos/<int:projeto_id>/status",methods=["POST"])
+    @_exigir_login
+    def projeto_status_app(ctx,ns,projeto_id):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        status=request.form.get("status")
+        if status not in ("planejamento","em_andamento","pausado","concluido","cancelado"): return "Status inválido.",400
+        with ns["conexao_db"]() as conn: conn.execute("UPDATE projetos SET status=%s,atualizado_em=now() WHERE id=%s AND empresa_id=%s",(status,projeto_id,ctx["empresa_id"]))
+        return redirect(url_for("projetos_app"))
+
+    @app.route("/chamados",methods=["GET","POST"])
+    @_exigir_login
+    def chamados_app(ctx,ns):
+        eid=ctx["empresa_id"]; aviso=None
+        if request.method=="POST":
+            if not _pode_escrever(ctx): return "Sem permissão.",403
+            assunto=(request.form.get("assunto") or "").strip()[:180]
+            try:
+                cliente=int(request.form.get("cliente_id") or 0) or None
+                if len(assunto)<3: raise ValueError()
+                with ns["conexao_db"]() as conn:
+                    if cliente and not conn.execute("SELECT 1 FROM clientes WHERE id=%s AND empresa_id=%s",(cliente,eid)).fetchone(): raise ValueError()
+                    prox=conn.execute("SELECT COUNT(*)+1 FROM chamados_suporte WHERE empresa_id=%s",(eid,)).fetchone()[0]
+                    conn.execute("INSERT INTO chamados_suporte(empresa_id,cliente_id,numero,assunto,descricao,prioridade) VALUES(%s,%s,%s,%s,%s,%s)",
+                        (eid,cliente,f"CH-{prox:06d}",assunto,(request.form.get("descricao") or "").strip()[:3000],request.form.get("prioridade") if request.form.get("prioridade") in ("baixa","normal","alta","urgente") else "normal"))
+                return redirect(url_for("chamados_app",salvo=1))
+            except ValueError: aviso="Confira assunto e cliente."
+            except Exception as erro: print("CHAMADO_ERRO",repr(erro),flush=True); aviso="Não foi possível abrir o chamado."
+        with ns["conexao_db"]() as conn:
+            clientes=conn.execute("SELECT id,nome FROM clientes WHERE empresa_id=%s ORDER BY nome LIMIT 300",(eid,)).fetchall()
+            linhas=conn.execute("""SELECT h.id,h.numero,h.assunto,h.prioridade,h.status,h.criado_em,c.nome FROM chamados_suporte h
+                LEFT JOIN clientes c ON c.id=h.cliente_id AND c.empresa_id=h.empresa_id
+                WHERE h.empresa_id=%s ORDER BY h.criado_em DESC LIMIT 150""",(eid,)).fetchall()
+        conteudo="""<section class="card"><h2>Abrir chamado</h2><form method="post"><div class="grid"><label>Assunto *<input name="assunto" required></label><label>Cliente<select name="cliente_id"><option value="">Sem vínculo</option>{% for c in clientes %}<option value="{{c[0]}}">{{c[1]}}</option>{% endfor %}</select></label><label>Prioridade<select name="prioridade"><option>normal</option><option>baixa</option><option>alta</option><option>urgente</option></select></label></div><p><label>Descrição<textarea name="descricao"></textarea></label></p><button>Abrir chamado</button></form></section>
+        <section class="card"><h2>Atendimento e SLA</h2>{% for h in linhas %}<div class="item"><div><b>{{h[1]}} · {{h[2]}}</b><div class="muted">{{h[6] or 'Sem cliente'}} · {{h[3]}} · {{h[5].strftime('%d/%m/%Y %H:%M') if h[5] else ''}}</div></div><form method="post" action="{{url_for('chamado_status_app',chamado_id=h[0])}"><select name="status" onchange="this.form.submit()">{% for s,n in [('aberto','Aberto'),('em_atendimento','Em atendimento'),('aguardando_cliente','Aguardando cliente'),('resolvido','Resolvido'),('fechado','Fechado')] %}<option value="{{s}}" {{'selected' if h[4]==s}}>{{n}}</option>{% endfor %}</select></form></div>{% else %}<p class="muted">Nenhum chamado aberto.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Suporte e chamados",conteudo,clientes=clientes,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+    @app.route("/chamados/<int:chamado_id>/status",methods=["POST"])
+    @_exigir_login
+    def chamado_status_app(ctx,ns,chamado_id):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        status=request.form.get("status")
+        if status not in ("aberto","em_atendimento","aguardando_cliente","resolvido","fechado"): return "Status inválido.",400
+        with ns["conexao_db"]() as conn: conn.execute("UPDATE chamados_suporte SET status=%s,atualizado_em=now() WHERE id=%s AND empresa_id=%s",(status,chamado_id,ctx["empresa_id"]))
+        return redirect(url_for("chamados_app"))
+
+    @app.route("/conhecimento",methods=["GET","POST"])
+    @_exigir_login
+    def conhecimento_app(ctx,ns):
+        eid=ctx["empresa_id"]; aviso=None
+        if request.method=="POST":
+            if not _pode_escrever(ctx): return "Sem permissão.",403
+            titulo=(request.form.get("titulo") or "").strip()[:180]; conteudo_txt=(request.form.get("conteudo") or "").strip()
+            if len(titulo)<2 or len(conteudo_txt)<10: aviso="Informe título e conteúdo (mínimo 10 caracteres)."
+            else:
+                try:
+                    with ns["conexao_db"]() as conn:
+                        conn.execute("INSERT INTO base_conhecimento(empresa_id,titulo,tipo,fonte,conteudo) VALUES(%s,%s,%s,%s,%s)",
+                            (eid,titulo,request.form.get("tipo") if request.form.get("tipo") in ("texto","url","faq") else "texto",(request.form.get("fonte") or "").strip()[:500],conteudo_txt[:30000]))
+                    return redirect(url_for("conhecimento_app",salvo=1))
+                except Exception as erro: print("CONHECIMENTO_ERRO",repr(erro),flush=True); aviso="Não foi possível salvar. Verifique a migração."
+        with ns["conexao_db"]() as conn:
+            linhas=conn.execute("SELECT id,titulo,tipo,fonte,ativo,criado_em FROM base_conhecimento WHERE empresa_id=%s ORDER BY criado_em DESC LIMIT 150",(eid,)).fetchall()
+        conteudo="""<section class="card"><h2>Adicionar fonte de conhecimento</h2><form method="post"><div class="grid"><label>Título *<input name="titulo" required></label><label>Tipo<select name="tipo"><option value="texto">Texto</option><option value="faq">Pergunta frequente</option><option value="url">URL (referência)</option></select></label><label>Fonte / URL<input name="fonte"></label></div><p><label>Conteúdo *</label><textarea name="conteudo" required minlength="10" maxlength="30000"></textarea></p><button>Salvar conhecimento</button></form></section>
+        <section class="card"><h2>Fontes cadastradas</h2>{% for k in linhas %}<div class="item"><div><b>{{k[1]}}</b><div class="muted">{{k[2]}} · {{k[3] or 'Conteúdo interno'}} · {{k[5].strftime('%d/%m/%Y') if k[5] else ''}}</div></div><form method="post" action="{{url_for('conhecimento_status_app',item_id=k[0])}"><input type="hidden" name="ativo" value="{{'0' if k[4] else '1'}}"><button style="width:auto">{{'Desativar' if k[4] else 'Reativar'}}</button></form></div>{% else %}<p class="muted">Nenhuma fonte cadastrada.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Base de conhecimento da IA",conteudo,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+    @app.route("/conhecimento/<int:item_id>/status",methods=["POST"])
+    @_exigir_login
+    def conhecimento_status_app(ctx,ns,item_id):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        ativo=request.form.get("ativo")=="1"
+        with ns["conexao_db"]() as conn: conn.execute("UPDATE base_conhecimento SET ativo=%s,atualizado_em=now() WHERE id=%s AND empresa_id=%s",(ativo,item_id,ctx["empresa_id"]))
+        return redirect(url_for("conhecimento_app"))
+
+    @app.route("/automacoes",methods=["GET","POST"])
+    @_exigir_login
+    def automacoes_app(ctx,ns):
+        eid=ctx["empresa_id"]; aviso=None
+        if request.method=="POST":
+            if not _pode_escrever(ctx): return "Sem permissão.",403
+            nome=(request.form.get("nome") or "").strip()[:160]; descricao=(request.form.get("descricao") or "").strip()[:1000]
+            gatilho=request.form.get("gatilho") if request.form.get("gatilho") in ("nova_mensagem","novo_cliente","pagamento_aprovado","orcamento_aprovado","manual") else "manual"
+            if len(nome)<2: aviso="Informe um nome válido."
+            else:
+                try:
+                    with ns["conexao_db"]() as conn:
+                        conn.execute("INSERT INTO fluxos_automacao(empresa_id,nome,descricao,gatilho,definicao) VALUES(%s,%s,%s,%s,%s::jsonb)",
+                            (eid,nome,descricao,gatilho,json.dumps({"versao":1,"passos":[]},ensure_ascii=False)))
+                    return redirect(url_for("automacoes_app",salvo=1))
+                except Exception as erro: print("AUTOMACAO_ERRO",repr(erro),flush=True); aviso="Não foi possível criar o fluxo."
+        with ns["conexao_db"]() as conn:
+            linhas=conn.execute("SELECT id,nome,descricao,gatilho,ativo,versao FROM fluxos_automacao WHERE empresa_id=%s ORDER BY criado_em DESC LIMIT 100",(eid,)).fetchall()
+        conteudo="""<section class="card"><h2>Criar fluxo</h2><form method="post"><div class="grid"><label>Nome *<input name="nome" required></label><label>Gatilho<select name="gatilho"><option value="manual">Manual</option><option value="nova_mensagem">Nova mensagem</option><option value="novo_cliente">Novo cliente</option><option value="pagamento_aprovado">Pagamento aprovado</option><option value="orcamento_aprovado">Orçamento aprovado</option></select></label></div><p><label>Descrição<textarea name="descricao"></textarea></label></p><button>Criar automação</button></form></section>
+        <section class="card"><h2>Fluxos</h2>{% for f in linhas %}<div class="item"><div><b>{{f[1]}}</b><div class="muted">{{f[3]}} · v{{f[5]}} · {{f[2] or ''}}</div></div><form method="post" action="{{url_for('automacao_status_app',fluxo_id=f[0])}"><input type="hidden" name="ativo" value="{{'0' if f[4] else '1'}}"><button style="width:auto">{{'Pausar' if f[4] else 'Ativar'}}</button></form></div>{% else %}<p class="muted">Nenhum fluxo cadastrado. A ativação ainda não executa ações; o editor e executor precisam ser ligados.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Automações",conteudo,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+    @app.route("/automacoes/<int:fluxo_id>/status",methods=["POST"])
+    @_exigir_login
+    def automacao_status_app(ctx,ns,fluxo_id):
+        if not _pode_escrever(ctx): return "Sem permissão.",403
+        ativo=request.form.get("ativo")=="1"
+        # Até o executor estar instalado, não permitir ativar fluxos que não executam ações.
+        if ativo: return "O executor ainda não está habilitado. O fluxo permanece pausado.",409
+        with ns["conexao_db"]() as conn: conn.execute("UPDATE fluxos_automacao SET ativo=FALSE,atualizado_em=now() WHERE id=%s AND empresa_id=%s",(fluxo_id,ctx["empresa_id"]))
+        return redirect(url_for("automacoes_app"))
+
+    @app.route("/produtos-catalogo",methods=["GET","POST"])
+    @_exigir_login
+    def produtos_catalogo_app(ctx,ns):
+        eid=ctx["empresa_id"]; aviso=None
+        if request.method=="POST":
+            if not _pode_escrever(ctx): return "Sem permissão.",403
+            nome=(request.form.get("nome") or "").strip()[:180]; sku=(request.form.get("sku") or "").strip()[:80] or None
+            try:
+                preco=float((request.form.get("preco") or "0").replace(".","").replace(",","."))
+                if len(nome)<2 or preco<0: raise ValueError()
+                with ns["conexao_db"]() as conn: conn.execute("INSERT INTO produtos_catalogo(empresa_id,nome,sku,descricao,preco) VALUES(%s,%s,%s,%s,%s)",
+                    (eid,nome,sku,(request.form.get("descricao") or "").strip()[:2000],preco))
+                return redirect(url_for("produtos_catalogo_app",salvo=1))
+            except ValueError: aviso="Confira nome e preço."
+            except Exception as erro: print("PRODUTO_ERRO",repr(erro),flush=True); aviso="Não foi possível salvar o produto."
+        with ns["conexao_db"]() as conn:
+            linhas=conn.execute("SELECT id,nome,sku,preco,estoque,ativo FROM produtos_catalogo WHERE empresa_id=%s ORDER BY nome LIMIT 200",(eid,)).fetchall()
+        conteudo="""<section class="card"><h2>Novo produto</h2><form method="post"><div class="grid"><label>Nome *<input name="nome" required></label><label>SKU<input name="sku"></label><label>Preço (R$)<input name="preco" inputmode="decimal" value="0,00"></label></div><p><label>Descrição<textarea name="descricao"></textarea></label></p><button>Salvar produto</button></form></section><section class="card"><h2>Catálogo</h2>{% for p in linhas %}<div class="item"><div><b>{{p[1]}}</b><div class="muted">{{p[2] or 'Sem SKU'}} · {{'Estoque: ' ~ p[4] if p[4] is not none else 'Estoque não controlado'}}</div></div><b>R$ {{'%.2f'|format(p[3])|replace('.',',')}}</b></div>{% else %}<p class="muted">Nenhum produto.</p>{% endfor %}</section>"""
+        return _pagina_operacao("Produtos e catálogo",conteudo,linhas=linhas,salvo=bool(request.args.get("salvo")),aviso=aviso)
+
+
+
 _gancho_instalado = False
 
 
