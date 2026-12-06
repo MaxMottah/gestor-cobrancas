@@ -451,7 +451,8 @@ def registrar(app):
     {{conteudo|safe}}</main></body></html>
     """
     def _pagina_operacao(titulo, conteudo, **dados):
-        return render_template_string(_BASE_OPERACAO,titulo=titulo,conteudo=conteudo,**dados)
+        conteudo_renderizado = render_template_string(conteudo, **dados)
+        return render_template_string(_BASE_OPERACAO,titulo=titulo,conteudo=conteudo_renderizado,**dados)
 
     def _pode_escrever(ctx):
         return ctx.get("papel") in ("dono","admin","atendente") or ctx.get("superadmin")
