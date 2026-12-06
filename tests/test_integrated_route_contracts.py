@@ -14,10 +14,14 @@ class IntegratedRouteContractTests(unittest.TestCase):
             ("/conhecimento", "conhecimento_app"),
             ("/automacoes", "automacoes_app"),
             ("/produtos-catalogo", "produtos_catalogo_app"),
+            ("/respostas-rapidas", "respostas_rapidas_app"),
+            ("/caixa-equipe", "caixa_equipe_app"),
+            ("/campanhas", "campanhas_app"),
+            ("/agentes-ia", "agentes_ia_app"),
         ):
             self.assertIn(f'@app.route("{path}"', routes)
             self.assertIn(f'"{endpoint}"', routes)
-        for module in ("oportunidades", "projetos", "chamados", "conhecimento", "automacoes"):
+        for module in ("oportunidades", "projetos", "chamados", "conhecimento", "automacoes", "respostas", "equipe", "campanhas", "agentes"):
             self.assertIn(f'"{module}":', templates)
 
     def test_mutations_are_company_scoped(self):
@@ -34,6 +38,29 @@ class IntegratedRouteContractTests(unittest.TestCase):
     def test_automation_activation_is_blocked_without_executor(self):
         routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
         self.assertIn("O executor ainda não está habilitado", routes)
+
+
+    def test_shared_inbox_and_ai_tools_are_company_scoped(self):
+        routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
+        for marker in (
+            "INSERT INTO notas_conversa(empresa_id,phone,usuario_id,conteudo)",
+            "WHERE empresa_id=%s AND phone=%s AND status='ativa'",
+            "FROM usuarios_empresas WHERE empresa_id=%s AND usuario_id=%s AND ativo=TRUE",
+            "INSERT INTO consentimentos_contato",
+            "INSERT INTO agentes_ia_ferramentas",
+        ):
+            self.assertIn(marker, routes)
+
+    def test_campaign_recipients_require_explicit_marketing_opt_in(self):
+        routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
+        self.assertIn("cc.finalidade='marketing' AND cc.permitido=TRUE", routes)
+        self.assertIn("VALUES(%s,%s,'whatsapp',%s,'rascunho',%s)", routes)
+        self.assertIn("Criar uma campanha não envia mensagens", routes)
+
+    def test_all_added_post_forms_keep_csrf_injection(self):
+        routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
+        self.assertIn("name=\\"csrf_token\\" value=\\"' + csrf", routes)
+        self.assertIn("verificar_csrf", (ROOT / "app.py").read_text(encoding="utf-8"))
 
 if __name__ == "__main__":
     unittest.main()
