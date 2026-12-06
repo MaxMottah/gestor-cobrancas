@@ -1097,7 +1097,7 @@ def registrar(app):
                 cliente=int(request.form.get("cliente_id") or 0) or None
                 produto=int(request.form.get("produto_id") or 0)
                 quantidade=float((request.form.get("quantidade") or "1").replace(",","."))
-                desconto=float((request.form.get("desconto") or "0").replace(",","."))
+                desconto=float(_decimal_formulario(request.form.get("desconto"), "0"))
                 if produto<=0 or quantidade<=0 or quantidade>100000 or desconto<0: raise ValueError()
                 with ns["conexao_db"]() as conn:
                     if cliente and not conn.execute("SELECT 1 FROM clientes WHERE id=%s AND empresa_id=%s",(cliente,eid)).fetchone(): raise ValueError()
