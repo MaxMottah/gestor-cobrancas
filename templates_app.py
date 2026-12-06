@@ -23,6 +23,8 @@ MODULOS = {
     "chamados": ("Suporte", "Chamados, prioridades, atendimento e SLA."),
     "conhecimento": ("Base de conhecimento", "Fontes e respostas para orientar a IA da empresa."),
     "automacoes": ("Automações", "Cadastro e controle de fluxos de atendimento e negócio."),
+    "respostas": ("Respostas rápidas", "Biblioteca de mensagens padronizadas para a equipe."),
+    "equipe": ("Caixa da equipe", "Atribuição e acompanhamento de conversas por atendente."),
 }
 
 # ---------------------------------------------------------------------------
