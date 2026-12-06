@@ -26,6 +26,7 @@ MODULOS = {
     "respostas": ("Respostas rápidas", "Biblioteca de mensagens padronizadas para a equipe."),
     "equipe": ("Caixa da equipe", "Atribuição e acompanhamento de conversas por atendente."),
     "campanhas": ("Campanhas", "Comunicação com contatos que autorizaram receber marketing."),
+    "agentes": ("Agentes de IA", "Perfis de atendimento e ferramentas com aprovação obrigatória."),
 }
 
 # ---------------------------------------------------------------------------
