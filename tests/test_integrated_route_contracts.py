@@ -105,5 +105,13 @@ class IntegratedRouteContractTests(unittest.TestCase):
         self.assertIn("WHERE empresa_id=%s AND orcamento_id=%s", routes)
         self.assertIn("window.print()", routes)
 
+    def test_quote_money_parser_distinguishes_decimal_and_thousands_separators(self):
+        routes = (ROOT / "rotas_app.py").read_text(encoding="utf-8")
+        self.assertIn("def _decimal_formulario(valor, padrao=\"0\"):", routes)
+        self.assertIn('texto = texto.replace(".", "").replace(",", ".")', routes)
+        self.assertIn('if len(direita) == 3 and esquerda.isdigit() and direita.isdigit():', routes)
+        self.assertIn("novo_subtotal < desconto_atual", routes)
+        self.assertNotIn('.replace(".","").replace(",",".")', routes)
+
 if __name__ == "__main__":
     unittest.main()
